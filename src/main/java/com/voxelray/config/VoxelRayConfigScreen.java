@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Polished dark-glass 6-tab settings screen for Lossless Shaders v1.4:
+ * Polished dark-glass 6-tab settings screen for Lossless Shaders v1.5:
  * Main | Reflect | Fancy | Feel | Exp! | Debug
  * Includes Interlaced Reflections toggle, fast IGN-Vogel Shadow Gradient, and multi-threaded scanner pipeline.
  */
@@ -33,7 +33,7 @@ public final class VoxelRayConfigScreen extends Screen {
     private String lastTappedDesc = null;
 
     public VoxelRayConfigScreen(Screen parent) {
-        super(Component.literal("Lossless Shaders v1.4"));
+        super(Component.literal("Lossless Shaders v1.5"));
         this.parent = parent;
     }
 

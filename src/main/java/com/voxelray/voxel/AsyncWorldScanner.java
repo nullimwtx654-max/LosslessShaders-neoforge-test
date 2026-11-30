@@ -149,6 +149,10 @@ public final class AsyncWorldScanner {
     private int reflectTick = 0;
     private volatile boolean forceReflectDirty = true;
     private volatile boolean forceLightDirty = true;
+    private int lastReflMinX = Integer.MIN_VALUE;
+    private int lastReflMinY = Integer.MIN_VALUE;
+    private int lastReflMinZ = Integer.MIN_VALUE;
+    private int lastReflSizeXZ = -1;
 
     public void markAllDirty() {
         forceReflectDirty = true;
@@ -336,21 +340,21 @@ public final class AsyncWorldScanner {
             forceLightDirty = false;
             int lightSpan = Math.max(2, VoxelRayConfig.CLIENT.dynamicLightChunkRadius.get());
             int halfLow = lightSpan / 2;
-            int minCx = Math.min(playerChunkX - halfLow, (playerBlockX - 32) >> 4);
-            int maxCx = Math.max(playerChunkX - halfLow + lightSpan - 1, (playerBlockX + 31) >> 4);
-            int minCz = Math.min(playerChunkZ - halfLow, (playerBlockZ - 32) >> 4);
-            int maxCz = Math.max(playerChunkZ - halfLow + lightSpan - 1, (playerBlockZ + 31) >> 4);
-            int minY = Math.max(level.getMinBuildHeight(), playerBlockY - 20);
-            int maxY = Math.min(level.getMaxBuildHeight() - 1, playerBlockY + 20);
+            int lMinCx = playerChunkX - halfLow;
+            int lMaxCx = playerChunkX + halfLow;
+            int lMinCz = playerChunkZ - halfLow;
+            int lMaxCz = playerChunkZ + halfLow;
+            int minCx = Math.min(lMinCx, (playerBlockX - 32) >> 4);
+            int maxCx = Math.max(lMaxCx, (playerBlockX + 31) >> 4);
+            int minCz = Math.min(lMinCz, (playerBlockZ - 32) >> 4);
+            int maxCz = Math.max(lMaxCz, (playerBlockZ + 31) >> 4);
+            int minY = Math.max(level.getMinBuildHeight(), playerBlockY - 32);
+            int maxY = Math.min(level.getMaxBuildHeight() - 1, playerBlockY + 32);
             List<SectionSnapshot> snaps = snapshotSections(level, minCx, maxCx, minCz, maxCz, minY, maxY);
 
             int gMinX = playerBlockX - 32;
             int gMinY = playerBlockY - 16;
             int gMinZ = playerBlockZ - 32;
-            int lMinCx = playerChunkX - halfLow;
-            int lMaxCx = lMinCx + lightSpan - 1;
-            int lMinCz = playerChunkZ - halfLow;
-            int lMaxCz = lMinCz + lightSpan - 1;
 
             lightWorker.execute(() -> {
                 try {
@@ -374,9 +378,27 @@ public final class AsyncWorldScanner {
             double fz = (lenXZ > 1e-4) ? (look.z / lenXZ) : 1.0;
             int centerX = playerBlockX + (int) Math.round(fx * (sizeXZ * 0.40));
             int centerZ = playerBlockZ + (int) Math.round(fz * (sizeXZ * 0.40));
-            int rMinX = centerX - (sizeXZ / 2);
-            int rMinY = playerBlockY - 12;
-            int rMinZ = centerZ - (sizeXZ / 2);
+            int rawMinX = centerX - (sizeXZ / 2);
+            int rawMinY = playerBlockY - 12;
+            int rawMinZ = centerZ - (sizeXZ / 2);
+            // Quantize to 8-block steps with hysteresis so turning the camera never jumps the reflection grid!
+            int rMinX, rMinY, rMinZ;
+            if (lastReflSizeXZ != sizeXZ || lastReflMinX == Integer.MIN_VALUE
+                    || Math.abs(rawMinX - lastReflMinX) >= 6
+                    || Math.abs(rawMinZ - lastReflMinZ) >= 6
+                    || Math.abs(rawMinY - lastReflMinY) >= 4) {
+                rMinX = Math.floorDiv(rawMinX, 8) * 8;
+                rMinY = rawMinY;
+                rMinZ = Math.floorDiv(rawMinZ, 8) * 8;
+                lastReflMinX = rMinX;
+                lastReflMinY = rMinY;
+                lastReflMinZ = rMinZ;
+                lastReflSizeXZ = sizeXZ;
+            } else {
+                rMinX = lastReflMinX;
+                rMinY = lastReflMinY;
+                rMinZ = lastReflMinZ;
+            }
             int rMaxX = rMinX + sizeXZ - 1;
             int rMaxY = rMinY + WaterReflectionGridBuilder.SIZE_Y - 1;
             int rMaxZ = rMinZ + sizeXZ - 1;
@@ -457,7 +479,8 @@ public final class AsyncWorldScanner {
                         BlockProps p = getProps(st);
                         if (yInLight && p.lightEmission > 2) {
                             float radius = Math.max(4.5f, p.lightEmission * 1.15f);
-                            lights.add(new LightEntry(baseX + lx + 0.5f, wy + 0.72f, wz + 0.5f,
+                            float yOff = st.canOcclude() ? 0.50f : 0.65f;
+                            lights.add(new LightEntry(baseX + lx + 0.5f, wy + yOff, wz + 0.5f,
                                     radius, p.lightR, p.lightG, p.lightB));
                         }
                         if (zInGlass && p.coloredGlassRgba != 0) {
@@ -527,5 +550,7 @@ public final class AsyncWorldScanner {
         pendingWaterGrid.set(null);
         forceReflectDirty = true;
         forceLightDirty = true;
+        lastReflMinX = lastReflMinY = lastReflMinZ = Integer.MIN_VALUE;
+        lastReflSizeXZ = -1;
     }
 }

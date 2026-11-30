@@ -90,9 +90,9 @@ public final class WaterReflectionGridBuilder {
         int centerX = playerBlockX + (int) Math.round(fx * forwardShift);
         int centerZ = playerBlockZ + (int) Math.round(fz * forwardShift);
 
-        int targetMinX = centerX - (sizeXZ / 2);
+        int targetMinX = Math.floorDiv(centerX - (sizeXZ / 2), 8) * 8;
         int targetMinY = playerBlockY - 12; // -12 below player up to +36 above so tall trees & cliffs reflect!
-        int targetMinZ = centerZ - (sizeXZ / 2);
+        int targetMinZ = Math.floorDiv(centerZ - (sizeXZ / 2), 8) * 8;
 
         int moveThresh = (sizeXZ >= 128) ? 8 : ((sizeXZ >= 96) ? 6 : 4);
         int tickMod = (sizeXZ >= 128) ? 10 : ((sizeXZ >= 96) ? 8 : 6);

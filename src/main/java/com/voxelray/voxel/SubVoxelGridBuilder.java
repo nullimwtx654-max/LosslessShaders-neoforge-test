@@ -4,6 +4,9 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.AzaleaBlock;
+import net.minecraft.world.level.block.BambooSaplingBlock;
+import net.minecraft.world.level.block.BambooStalkBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SnowLayerBlock;
@@ -110,6 +113,7 @@ public final class SubVoxelGridBuilder {
             if (layers <= 2) return 0L;
         }
         if (state.is(BlockTags.LEAVES)) return 0xFFFFFFFFFFFFFFFFL;
+        if (block instanceof BambooStalkBlock || block instanceof BambooSaplingBlock || block instanceof AzaleaBlock) return 0L;
         VoxelShape shape;
         try {
             // ONLY treat actual 1x1x1 full cubes as solid (stairs & slabs have canOcclude()==true in MC 1.21.1!)

@@ -4,11 +4,23 @@ import com.voxelray.config.VoxelRayConfig;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.block.AzaleaBlock;
+import net.minecraft.world.level.block.BambooSaplingBlock;
+import net.minecraft.world.level.block.BambooStalkBlock;
+import net.minecraft.world.level.block.BeaconBeamBlock;
+import net.minecraft.world.level.block.BigDripleafBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.BushBlock;
+import net.minecraft.world.level.block.GrowingPlantBlock;
+import net.minecraft.world.level.block.HangingRootsBlock;
+import net.minecraft.world.level.block.MultifaceBlock;
+import net.minecraft.world.level.block.PinkPetalsBlock;
+import net.minecraft.world.level.block.SmallDripleafBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
-import net.minecraft.world.level.block.BeaconBeamBlock;
+import net.minecraft.world.level.block.SugarCaneBlock;
 import net.minecraft.world.level.block.TransparentBlock;
+import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -45,6 +57,8 @@ public final class VoxelTreeBuilder {
 
     private long[][] sectionCoarse = new long[0][];
     private long[][] sectionLeaves = new long[0][];
+    private long[][] sectionFolCoarse = new long[0][];
+    private long[][] sectionFolLeaves = new long[0][];
     private boolean[] sectionBuilt = new boolean[0];
 
     private int glTextureId = 0;
@@ -63,6 +77,8 @@ public final class VoxelTreeBuilder {
         if (radiusChanged || shifted) {
             long[][] newCoarse = new long[totalSections][];
             long[][] newLeaves = new long[totalSections][];
+            long[][] newFolCoarse = new long[totalSections][];
+            long[][] newFolLeaves = new long[totalSections][];
             boolean[] newBuilt = new boolean[totalSections];
 
             // Shift existing built sections into the new window so shadows stay intact without reloading!
@@ -85,6 +101,8 @@ public final class VoxelTreeBuilder {
                             int newIdx = (sy * diameter + czOff) * diameter + cxOff;
                             newCoarse[newIdx] = sectionCoarse[oldIdx];
                             newLeaves[newIdx] = sectionLeaves[oldIdx];
+                            newFolCoarse[newIdx] = sectionFolCoarse[oldIdx];
+                            newFolLeaves[newIdx] = sectionFolLeaves[oldIdx];
                             newBuilt[newIdx] = sectionBuilt[oldIdx];
                         }
                     }
@@ -97,6 +115,8 @@ public final class VoxelTreeBuilder {
             originChunkZ = playerChunkZ;
             sectionCoarse = newCoarse;
             sectionLeaves = newLeaves;
+            sectionFolCoarse = newFolCoarse;
+            sectionFolLeaves = newFolLeaves;
             sectionBuilt = newBuilt;
             gpuDirty = true;
         }
@@ -131,6 +151,8 @@ public final class VoxelTreeBuilder {
                         } else {
                             sectionCoarse[idx] = null;
                             sectionLeaves[idx] = null;
+                            sectionFolCoarse[idx] = null;
+                            sectionFolLeaves[idx] = null;
                         }
                         sectionBuilt[idx] = true;
                         gpuDirty = true;
@@ -187,12 +209,17 @@ public final class VoxelTreeBuilder {
 
         long oldCoarse = (sectionCoarse[idx] != null) ? sectionCoarse[idx][0] : 0L;
         long[] oldLeaves = sectionLeaves[idx];
+        long oldFolCoarse = (sectionFolCoarse[idx] != null) ? sectionFolCoarse[idx][0] : 0L;
+        long[] oldFolLeaves = sectionFolLeaves[idx];
 
         buildSection(idx, sections[chunkSecIdx]);
 
         long newCoarse = (sectionCoarse[idx] != null) ? sectionCoarse[idx][0] : 0L;
         long[] newLeaves = sectionLeaves[idx];
-        if (oldCoarse != newCoarse || !Arrays.equals(oldLeaves, newLeaves)) {
+        long newFolCoarse = (sectionFolCoarse[idx] != null) ? sectionFolCoarse[idx][0] : 0L;
+        long[] newFolLeaves = sectionFolLeaves[idx];
+        if (oldCoarse != newCoarse || !Arrays.equals(oldLeaves, newLeaves)
+                || oldFolCoarse != newFolCoarse || !Arrays.equals(oldFolLeaves, newFolLeaves)) {
             gpuDirty = true;
         }
     }
@@ -234,9 +261,13 @@ public final class VoxelTreeBuilder {
                 || state.is(BlockTags.WOOL_CARPETS)) {
             return false;
         }
-        // Tree canopies always cast shadows
+        // Tree canopies always cast ground shadows (self-shadowing is prevented via the foliage 64-tree)
         if (state.is(BlockTags.LEAVES)) {
             return true;
+        }
+        // Bamboo stalks & azalea bushes should never turn into full 1x1 shadow cubes
+        if (block instanceof BambooStalkBlock || block instanceof BambooSaplingBlock || block instanceof AzaleaBlock) {
+            return false;
         }
         // Full opaque blocks
         if (state.canOcclude()) {
@@ -260,15 +291,44 @@ public final class VoxelTreeBuilder {
         return vol >= 0.30;
     }
 
+    private static boolean isFoliage(BlockState state) {
+        if (state.isAir()) {
+            return false;
+        }
+        if (state.is(BlockTags.LEAVES)
+                || state.is(BlockTags.FLOWERS)
+                || state.is(BlockTags.SAPLINGS)
+                || state.is(BlockTags.CROPS)
+                || state.is(BlockTags.REPLACEABLE_BY_TREES)) {
+            return true;
+        }
+        Block block = state.getBlock();
+        return block instanceof BushBlock
+                || block instanceof BambooStalkBlock
+                || block instanceof BambooSaplingBlock
+                || block instanceof VineBlock
+                || block instanceof GrowingPlantBlock
+                || block instanceof MultifaceBlock
+                || block instanceof SugarCaneBlock
+                || block instanceof HangingRootsBlock
+                || block instanceof BigDripleafBlock
+                || block instanceof SmallDripleafBlock
+                || block instanceof PinkPetalsBlock;
+    }
+
     private void buildSection(int idx, LevelChunkSection section) {
         if (section == null || section.hasOnlyAir()) {
             sectionCoarse[idx] = null;
             sectionLeaves[idx] = null;
+            sectionFolCoarse[idx] = null;
+            sectionFolLeaves[idx] = null;
             return;
         }
 
         long coarse = 0L;
         long[] tempLeaves = new long[64];
+        long folCoarse = 0L;
+        long[] tempFolLeaves = new long[64];
 
         for (int y = 0; y < 16; y++) {
             int cy = y >> 2;
@@ -278,15 +338,26 @@ public final class VoxelTreeBuilder {
                 int lz = z & 3;
                 for (int x = 0; x < 16; x++) {
                     BlockState state = section.getBlockState(x, y, z);
-                    if (!castsShadow(state)) {
+                    if (state.isAir()) {
+                        continue;
+                    }
+                    boolean solid = castsShadow(state);
+                    boolean fol = isFoliage(state);
+                    if (!solid && !fol) {
                         continue;
                     }
                     int cx = x >> 2;
                     int lx = x & 3;
                     int cBit = (cy << 4) | (cz << 2) | cx;
                     int lBit = (ly << 4) | (lz << 2) | lx;
-                    coarse |= (1L << cBit);
-                    tempLeaves[cBit] |= (1L << lBit);
+                    if (solid) {
+                        coarse |= (1L << cBit);
+                        tempLeaves[cBit] |= (1L << lBit);
+                    }
+                    if (fol) {
+                        folCoarse |= (1L << cBit);
+                        tempFolLeaves[cBit] |= (1L << lBit);
+                    }
                 }
             }
         }
@@ -294,19 +365,34 @@ public final class VoxelTreeBuilder {
         if (coarse == 0L) {
             sectionCoarse[idx] = null;
             sectionLeaves[idx] = null;
-            return;
+        } else {
+            int leafCount = Long.bitCount(coarse);
+            long[] packedLeaves = new long[leafCount];
+            int write = 0;
+            for (int i = 0; i < 64; i++) {
+                if ((coarse & (1L << i)) != 0L) {
+                    packedLeaves[write++] = tempLeaves[i];
+                }
+            }
+            sectionCoarse[idx] = new long[]{coarse};
+            sectionLeaves[idx] = packedLeaves;
         }
 
-        int leafCount = Long.bitCount(coarse);
-        long[] packedLeaves = new long[leafCount];
-        int write = 0;
-        for (int i = 0; i < 64; i++) {
-            if ((coarse & (1L << i)) != 0L) {
-                packedLeaves[write++] = tempLeaves[i];
+        if (folCoarse == 0L) {
+            sectionFolCoarse[idx] = null;
+            sectionFolLeaves[idx] = null;
+        } else {
+            int folCount = Long.bitCount(folCoarse);
+            long[] packedFol = new long[folCount];
+            int write = 0;
+            for (int i = 0; i < 64; i++) {
+                if ((folCoarse & (1L << i)) != 0L) {
+                    packedFol[write++] = tempFolLeaves[i];
+                }
             }
+            sectionFolCoarse[idx] = new long[]{folCoarse};
+            sectionFolLeaves[idx] = packedFol;
         }
-        sectionCoarse[idx] = new long[]{coarse};
-        sectionLeaves[idx] = packedLeaves;
     }
 
     private int sectionIndex(int cxOff, int sy, int czOff) {
@@ -338,6 +424,9 @@ public final class VoxelTreeBuilder {
             if (sectionCoarse[i] != null && sectionLeaves[i] != null) {
                 totalEntries += 1 + sectionLeaves[i].length;
             }
+            if (sectionFolCoarse[i] != null && sectionFolLeaves[i] != null) {
+                totalEntries += 1 + sectionFolLeaves[i].length;
+            }
         }
 
         int totalTexels = totalEntries * 2;
@@ -348,12 +437,17 @@ public final class VoxelTreeBuilder {
         try {
             int cursor = totalSections;
             for (int i = 0; i < totalSections; i++) {
-                if (sectionCoarse[i] == null || sectionLeaves[i] == null) {
-                    buf.putInt(EMPTY_SECTION).putInt(0);
-                } else {
-                    buf.putInt(cursor).putInt(0);
+                int solidPtr = EMPTY_SECTION;
+                if (sectionCoarse[i] != null && sectionLeaves[i] != null) {
+                    solidPtr = cursor;
                     cursor += 1 + sectionLeaves[i].length;
                 }
+                int folPtr = EMPTY_SECTION;
+                if (sectionFolCoarse[i] != null && sectionFolLeaves[i] != null) {
+                    folPtr = cursor;
+                    cursor += 1 + sectionFolLeaves[i].length;
+                }
+                buf.putInt(solidPtr).putInt(folPtr);
             }
             for (int i = 0; i < totalSections; i++) {
                 long[] coarse = sectionCoarse[i];
@@ -361,6 +455,14 @@ public final class VoxelTreeBuilder {
                 if (coarse != null && leaves != null) {
                     putU64(buf, coarse[0]);
                     for (long leaf : leaves) {
+                        putU64(buf, leaf);
+                    }
+                }
+                long[] folCoarse = sectionFolCoarse[i];
+                long[] folLeaves = sectionFolLeaves[i];
+                if (folCoarse != null && folLeaves != null) {
+                    putU64(buf, folCoarse[0]);
+                    for (long leaf : folLeaves) {
                         putU64(buf, leaf);
                     }
                 }
@@ -436,6 +538,8 @@ public final class VoxelTreeBuilder {
         }
         sectionCoarse = new long[0][];
         sectionLeaves = new long[0][];
+        sectionFolCoarse = new long[0][];
+        sectionFolLeaves = new long[0][];
         sectionBuilt = new boolean[0];
         originChunkX = Integer.MIN_VALUE;
         originChunkZ = Integer.MIN_VALUE;

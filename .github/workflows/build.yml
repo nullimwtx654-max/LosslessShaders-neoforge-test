@@ -33,14 +33,14 @@ jobs:
       - name: Upload built JAR artifact
         uses: actions/upload-artifact@v4
         with:
-          name: voxelray-neoforge-1.21.1-1.4.0
+          name: voxelray-neoforge-1.21.1-1.5.0
           path: build/libs/voxelray-*.jar
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.4-${{ github.run_number }}
-          name: Lossless Shaders 1.4 (Build #${{ github.run_number }})
+          tag_name: v1.5-${{ github.run_number }}
+          name: Lossless Shaders 1.5 (Build #${{ github.run_number }})
           files: build/libs/voxelray-*.jar
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

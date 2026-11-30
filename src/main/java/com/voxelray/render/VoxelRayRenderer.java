@@ -83,6 +83,11 @@ public final class VoxelRayRenderer {
     private static float curHazeR = 0.74f, curHazeG = 0.84f, curHazeB = 0.96f;
     private static boolean paletteInitialized = false;
 
+    // Temporal reprojection state for interlaced water reflections
+    private static final Matrix4f prevWaterProjView = new Matrix4f();
+    private static Vec3 prevWaterCamPos = Vec3.ZERO;
+    private static boolean hasPrevWaterFrame = false;
+
     // Debug /debug ray lock 2nd camera state
     private static boolean rayLockActive = false;
     private static boolean pendingRayLockCapture = false;
@@ -161,6 +166,7 @@ public final class VoxelRayRenderer {
         smoothedSkyAdapt = 1.0f;
         SHADERS.destroy();
         paletteInitialized = false;
+        hasPrevWaterFrame = false;
         rayLockActive = false;
         pendingRayLockCapture = false;
     }
@@ -428,7 +434,7 @@ public final class VoxelRayRenderer {
             return;
         }
         float fogEnd = VoxelRayConfig.CLIENT.fogDistanceChunks.get() * 16.0f;
-        float fogStart = fogEnd * 0.80f;
+        float fogStart = fogEnd * 0.82f;
         if (event.getFarPlaneDistance() > fogEnd) {
             event.setNearPlaneDistance(Math.min(event.getNearPlaneDistance(), fogStart));
             event.setFarPlaneDistance(fogEnd);
@@ -597,8 +603,6 @@ public final class VoxelRayRenderer {
 
         GL20.glUniform3f(GL20.glGetUniformLocation(rayProg, "u_CameraPos"),
                 (float) camPos.x, (float) camPos.y, (float) camPos.z);
-        GL20.glUniform2f(GL20.glGetUniformLocation(rayProg, "u_DepthTexelSize"),
-                1.0f / width, 1.0f / height);
         GL20.glUniform3f(GL20.glGetUniformLocation(rayProg, "u_SunDir"), sunDirX, sunDirY, sunDirZ);
         GL20.glUniform1i(GL20.glGetUniformLocation(rayProg, "u_PerAreaSun"),
                 VoxelRayConfig.CLIENT.perAreaSun.get() ? 1 : 0);
@@ -804,10 +808,6 @@ public final class VoxelRayRenderer {
                     VoxelRayConfig.CLIENT.enableFancyWater.get() ? 1 : 0);
             GL20.glUniform1f(GL20.glGetUniformLocation(wrProg, "u_TimeSec"),
                     (float) ((System.nanoTime() % 3600_000_000_000L) * 1e-9));
-            float interlaceOffX = interlacedRefl
-                    ? ((SHADERS.getWaterReflectParity() == 0 ? -0.25f : 0.25f) / SHADERS.getWaterReflectWidth())
-                    : 0.0f;
-            GL20.glUniform1f(GL20.glGetUniformLocation(wrProg, "u_InterlaceOffsetX"), interlaceOffX);
             GL20.glUniform3f(GL20.glGetUniformLocation(wrProg, "u_DynamicLitTint"), curLitR, curLitG, curLitB);
             GL20.glUniform3f(GL20.glGetUniformLocation(wrProg, "u_DynamicShadowTint"), curShdR, curShdG, curShdB);
             GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
@@ -818,7 +818,7 @@ public final class VoxelRayRenderer {
                 && SHADERS.getMetalReflectProgram() != 0;
         if (metalReflectRan) {
             GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, SHADERS.getMetalReflectFbo());
-            GL11.glViewport(0, 0, 384, 192);
+            GL11.glViewport(0, 0, SHADERS.getShadowWidth(), SHADERS.getShadowHeight());
             int mrProg = SHADERS.getMetalReflectProgram();
             GL20.glUseProgram(mrProg);
             GL20.glUniform1i(GL20.glGetUniformLocation(mrProg, "u_SceneDepth"), 0);
@@ -843,6 +843,7 @@ public final class VoxelRayRenderer {
                     (float) camPos.x, (float) camPos.y, (float) camPos.z);
             GL20.glUniform3f(GL20.glGetUniformLocation(mrProg, "u_SunDir"), sunDirX, sunDirY, sunDirZ);
             GL20.glUniform1f(GL20.glGetUniformLocation(mrProg, "u_DayFactor"), dayFactor);
+            GL20.glUniform1f(GL20.glGetUniformLocation(mrProg, "u_RainLevel"), rainLevel);
             GL20.glUniform3f(GL20.glGetUniformLocation(mrProg, "u_DynamicLitTint"), curLitR, curLitG, curLitB);
             GL20.glUniform3i(GL20.glGetUniformLocation(mrProg, "u_GridMinBlock"),
                     TREE_BUILDER.getGridMinBlockX(), TREE_BUILDER.getGridMinBlockY(), TREE_BUILDER.getGridMinBlockZ());
@@ -906,12 +907,27 @@ public final class VoxelRayRenderer {
                 1.0f / SHADERS.getShadowWidth(), 1.0f / SHADERS.getShadowHeight());
         GL20.glUniform2f(GL20.glGetUniformLocation(compProg, "u_ScreenTexelSize"),
                 1.0f / width, 1.0f / height);
-        GL20.glUniform1f(GL20.glGetUniformLocation(compProg, "u_ReflectTexelX"),
-                1.0f / Math.max(1, SHADERS.getWaterReflectWidth()));
-        float farPlane = Math.max(64.0f, mc.gameRenderer.getDepthFar());
-        GL20.glUniform1f(GL20.glGetUniformLocation(compProg, "u_FarPlane"), farPlane);
+        GL20.glUniform2f(GL20.glGetUniformLocation(compProg, "u_ReflectTexelSize"),
+                1.0f / Math.max(1, SHADERS.getWaterReflectWidth()),
+                1.0f / Math.max(1, SHADERS.getWaterReflectHeight()));
+        float fogDistBlocks = VoxelRayConfig.CLIENT.fogDistanceChunks.get() * 16.0f;
+        GL20.glUniform1f(GL20.glGetUniformLocation(compProg, "u_FogDistanceBlocks"), fogDistBlocks);
         GL20.glUniform1f(GL20.glGetUniformLocation(compProg, "u_ShadowGradBlocks"),
                 VoxelRayConfig.CLIENT.shadowGradientChunks.get() * 16.0f);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            FloatBuffer invBuf = stack.mallocFloat(16);
+            invProjView.get(invBuf);
+            GL20.glUniformMatrix4fv(GL20.glGetUniformLocation(compProg, "u_InvProjView"), false, invBuf);
+            Matrix4f waterReproj = hasPrevWaterFrame
+                    ? new Matrix4f(prevWaterProjView).translate(
+                            (float) (camPos.x - prevWaterCamPos.x),
+                            (float) (camPos.y - prevWaterCamPos.y),
+                            (float) (camPos.z - prevWaterCamPos.z))
+                    : projView;
+            FloatBuffer repBuf = stack.mallocFloat(16);
+            waterReproj.get(repBuf);
+            GL20.glUniformMatrix4fv(GL20.glGetUniformLocation(compProg, "u_WaterReprojMat"), false, repBuf);
+        }
         GL20.glUniform1f(GL20.glGetUniformLocation(compProg, "u_ShadowGradPixels"),
                 VoxelRayConfig.CLIENT.shadowGradientPixels.get().floatValue());
 
@@ -921,7 +937,7 @@ public final class VoxelRayRenderer {
         if (coloredSunRan) compFlags |= (1 << 1);
         if (waterReflectRan) compFlags |= (1 << 2);
         if (metalReflectRan) compFlags |= (1 << 3);
-        if (interlacedRefl) compFlags |= (1 << 4);
+        if (interlacedRefl && hasPrevWaterFrame) compFlags |= (1 << 4);
         if (VoxelRayConfig.CLIENT.enableShadowGradient.get()) compFlags |= (1 << 5);
         if (VoxelRayConfig.CLIENT.enableSmallShadowSoften.get()) compFlags |= (1 << 6);
         if (VoxelRayConfig.CLIENT.enableLightPriority.get()) compFlags |= (1 << 7);
@@ -967,6 +983,14 @@ public final class VoxelRayRenderer {
                 VoxelRayConfig.CLIENT.colorWarmth.get().floatValue());
 
         GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+
+        if (waterReflectRan) {
+            prevWaterProjView.set(projView);
+            prevWaterCamPos = camPos;
+            hasPrevWaterFrame = true;
+        } else {
+            hasPrevWaterFrame = false;
+        }
 
         // 4. If /debug ray lock is active, draw live 3D ray beams from the locked 2nd camera!
         //    Cyan = primary camera-to-world rays | Yellow = lit sun rays | Red = blocked shadow rays

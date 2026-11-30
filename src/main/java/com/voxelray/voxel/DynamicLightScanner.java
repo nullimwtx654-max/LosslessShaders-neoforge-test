@@ -83,12 +83,12 @@ public final class DynamicLightScanner {
         int span = Math.max(2, VoxelRayConfig.CLIENT.dynamicLightChunkRadius.get());
         int halfLow = span / 2;
         int minCx = playerChunkX - halfLow;
-        int maxCx = minCx + span - 1;
+        int maxCx = playerChunkX + halfLow;
         int minCz = playerChunkZ - halfLow;
-        int maxCz = minCz + span - 1;
+        int maxCz = playerChunkZ + halfLow;
 
-        int minY = Math.max(level.getMinBuildHeight(), (int) Math.floor(playerPos.y) - 20);
-        int maxY = Math.min(level.getMaxBuildHeight() - 1, (int) Math.floor(playerPos.y) + 20);
+        int minY = Math.max(level.getMinBuildHeight(), (int) Math.floor(playerPos.y) - 32);
+        int maxY = Math.min(level.getMaxBuildHeight() - 1, (int) Math.floor(playerPos.y) + 32);
         int minSec = Math.max(level.getMinSection(), minY >> 4);
         int maxSec = Math.min(level.getMaxSection() - 1, maxY >> 4);
 
@@ -121,7 +121,7 @@ public final class DynamicLightScanner {
                                 int emit = st.getLightEmission();
                                 if (emit <= 2) continue;
                                 float wx = baseX + lx + 0.5f;
-                                float wyf = wy + 0.72f;
+                                float wyf = wy + (st.canOcclude() ? 0.50f : 0.65f);
                                 float wz = baseZ + lz + 0.5f;
                                 double dx = wx - playerPos.x;
                                 double dy = wyf - playerPos.y;
@@ -166,16 +166,20 @@ public final class DynamicLightScanner {
         }
 
         all.sort(Comparator.comparingDouble(l -> l.distSqr));
-        activeCount = Math.min(MAX_LIGHTS, all.size());
-        for (int i = 0; i < activeCount; i++) {
+        int written = 0;
+        for (int i = 0; i < all.size() && written < MAX_LIGHTS; i++) {
             LightSource l = all.get(i);
             float dx = (float) (l.x - camPos.x);
             float dy = (float) (l.y - camPos.y);
             float dz = (float) (l.z - camPos.z);
-            int base = i * 16; // 4 texels * 4 bytes
-            putSigned16(texBytes, base, dx, 64.0f);
-            putSigned16(texBytes, base + 2, dy, 64.0f);
-            putSigned16(texBytes, base + 4, dz, 64.0f);
+            // Cull lights outside the signed-16 packing range (128.0 blocks) so distant lights never clamp into ghost shapes
+            if (Math.abs(dx) > 127.0f || Math.abs(dy) > 127.0f || Math.abs(dz) > 127.0f) {
+                continue;
+            }
+            int base = written * 16; // 4 texels * 4 bytes
+            putSigned16(texBytes, base, dx, 128.0f);
+            putSigned16(texBytes, base + 2, dy, 128.0f);
+            putSigned16(texBytes, base + 4, dz, 128.0f);
             putUnsigned16(texBytes, base + 6, l.radius, 32.0f);
             texBytes[base + 8] = (byte) Math.max(0, Math.min(255, Math.round(l.r * 255.0f)));
             texBytes[base + 9] = (byte) Math.max(0, Math.min(255, Math.round(l.g * 255.0f)));
@@ -185,7 +189,9 @@ public final class DynamicLightScanner {
             texBytes[base + 13] = 0;
             texBytes[base + 14] = 0;
             texBytes[base + 15] = (byte) 255;
+            written++;
         }
+        activeCount = written;
         return activeCount;
     }
 
