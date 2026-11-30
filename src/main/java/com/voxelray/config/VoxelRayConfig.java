@@ -33,7 +33,6 @@ public final class VoxelRayConfig {
                 CLIENT.enableSubtleDof.set(false);
                 CLIENT.enableVignette.set(false);
                 CLIENT.enableWaterReflections.set(false);
-                CLIENT.enableInterlacedReflections.set(true);
                 CLIENT.enableFancyWater.set(false);
                 CLIENT.enableReflectedLighting.set(false);
                 CLIENT.enableMetallicReflections.set(false);
@@ -54,7 +53,6 @@ public final class VoxelRayConfig {
                 CLIENT.enableSubtleDof.set(false);
                 CLIENT.enableVignette.set(false);
                 CLIENT.enableWaterReflections.set(false);
-                CLIENT.enableInterlacedReflections.set(true);
                 CLIENT.enableFancyWater.set(false);
                 CLIENT.enableReflectedLighting.set(false);
                 CLIENT.enableMetallicReflections.set(false);
@@ -75,7 +73,6 @@ public final class VoxelRayConfig {
                 CLIENT.enableSubtleDof.set(false);
                 CLIENT.enableVignette.set(false);
                 CLIENT.enableWaterReflections.set(true);
-                CLIENT.enableInterlacedReflections.set(true);
                 CLIENT.enableFancyWater.set(true);
                 CLIENT.enableReflectedLighting.set(true);
                 CLIENT.enableMetallicReflections.set(true);
@@ -93,7 +90,6 @@ public final class VoxelRayConfig {
                 CLIENT.enableSubtleDof.set(true);
                 CLIENT.enableVignette.set(true);
                 CLIENT.enableWaterReflections.set(true);
-                CLIENT.enableInterlacedReflections.set(true);
                 CLIENT.enableFancyWater.set(true);
                 CLIENT.enableReflectedLighting.set(true);
                 CLIENT.enableMetallicReflections.set(true);
@@ -242,7 +238,6 @@ public final class VoxelRayConfig {
         public final ModConfigSpec.BooleanValue enableVignette;
         public final ModConfigSpec.BooleanValue enableColoredLight;
         public final ModConfigSpec.BooleanValue enableWaterReflections;
-        public final ModConfigSpec.BooleanValue enableInterlacedReflections;
         public final ModConfigSpec.BooleanValue enableFancyWater;
         public final ModConfigSpec.BooleanValue enableReflectedLighting;
         public final ModConfigSpec.IntValue waterReflectChunks;
@@ -352,11 +347,8 @@ public final class VoxelRayConfig {
                     .comment("Tint and slightly dim sunlight passing through colored transparent blocks (stained glass/panes, slime, honey) within 4 chunks; normal glass is ignored.")
                     .define("enableColoredLight", false);
             enableWaterReflections = builder
-                    .comment("Voxel-bounced sky and forest reflections on still (non-moving) water.")
+                    .comment("High-res calm voxel-bounced sky and textured forest/block reflections on still (non-moving) water.")
                     .define("enableWaterReflections", true);
-            enableInterlacedReflections = builder
-                    .comment("Interlaced half-frame reflections: computes 50% of reflection pixels per frame and weaves with previous frame (~2x faster).")
-                    .define("enableInterlacedReflections", true);
             enableFancyWater = builder
                     .comment("Adds smooth, non-flickery animated water ripples, sunlit glints, and richer water tinting on still water.")
                     .define("enableFancyWater", true);

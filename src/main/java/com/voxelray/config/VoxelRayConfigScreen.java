@@ -17,9 +17,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Polished dark-glass 6-tab settings screen for Lossless Shaders v1.5:
+ * Polished dark-glass 6-tab settings screen for Lossless Shaders v1.3.3:
  * Main | Reflect | Fancy | Feel | Exp! | Debug
- * Includes Interlaced Reflections toggle, fast IGN-Vogel Shadow Gradient, and multi-threaded scanner pipeline.
+ * Real-shadow controls (Gradient, Small Shadows, Anti Z-Fighting) live on Main; Edge Blur removed.
  */
 public final class VoxelRayConfigScreen extends Screen {
     private static final List<String> PRESETS = List.of("potato", "less_potato", "optimized", "least_potato");
@@ -33,7 +33,7 @@ public final class VoxelRayConfigScreen extends Screen {
     private String lastTappedDesc = null;
 
     public VoxelRayConfigScreen(Screen parent) {
-        super(Component.literal("Lossless Shaders v1.5"));
+        super(Component.literal("Lossless Shaders v1.6"));
         this.parent = parent;
     }
 
@@ -88,8 +88,8 @@ public final class VoxelRayConfigScreen extends Screen {
 
         String[] labels = {"Main", "Reflect", "Fancy", "Feel", "Exp!", "Debug"};
         String[] tabDescs = {
-                "Core shadows: ray grid, shadow strength, fast IGN soft gradient, small shadows, and anti light z-fighting.",
-                "Water & metallic reflections: interlaced half-frame mode, forward chunk range, resolution, steps, and fancy water.",
+                "Core shadows: ray grid, shadow strength, gradient maker, small-shadow softening, and anti light z-fighting.",
+                "Water & metallic reflections: forward chunk range, resolution, ray steps, fancy water, and reflected lighting.",
                 "Atmosphere & visual effects: tight distance fog, colored glass light, bloom, god rays, AO, and ACES.",
                 "Art-style mood presets (Original, Realistic, Horror, Vibrant, Cinematic, Dreamy) and color tuning.",
                 "Experimental & Beta features: 4x4x4 micro-voxels, raytraced dynamic lights, and 3D player/entity/item shadows.",
@@ -115,7 +115,7 @@ public final class VoxelRayConfigScreen extends Screen {
         int y = 52;
 
         if (activeTab == 0) {
-            // MAIN / CORE SHADOWS TAB
+            // MAIN / CORE SHADOWS TAB (Edge Blur removed; Shadow Gradient, Small Shadows, Anti Z-Fight live here!)
             addDescribed(CycleButton.<String>builder(val -> Component.literal(presetLabel(val)))
                     .withValues(PRESETS)
                     .withInitialValue(selectedPreset)
@@ -196,9 +196,9 @@ public final class VoxelRayConfigScreen extends Screen {
                             Component.literal("Shadow Grad"),
                             (btn, val) -> {
                                 VoxelRayConfig.CLIENT.enableShadowGradient.set(val);
-                                lastTappedDesc = "Fast 8-tap IGN Vogel penumbra makes near shadows ultra-soft without losing contact accuracy.";
+                                lastTappedDesc = "Softly transitions lit pixels into nearby real shadow edges over a configurable pixel width.";
                             }),
-                    "Fast 8-tap IGN-rotated Vogel disk softly blends real shadow edges near you with depth-preserving contact accuracy.");
+                    "Gradient Maker: smoothly fades lit pixels into dark real shadows near the player (replaces old Edge Blur).");
 
             List<Integer> gChunkVals = List.of(1, 2, 3, 4, 6, 8);
             addDescribed(CycleButton.<Integer>builder(val -> Component.literal(val + " ch"))
@@ -208,9 +208,9 @@ public final class VoxelRayConfigScreen extends Screen {
                             Component.literal("Grad Range"),
                             (btn, val) -> {
                                 VoxelRayConfig.CLIENT.shadowGradientChunks.set(val);
-                                lastTappedDesc = "Shadow Gradient active within " + val + " chunks around you.";
+                                lastTappedDesc = "Shadow Gradient Maker active within " + val + " chunks around you.";
                             }),
-                    "Distance in chunks around the player where the soft Shadow Gradient is active (default 4 ch).");
+                    "Distance in chunks around the player where the Shadow Gradient Maker softens real shadow edges (default 4 ch).");
             y += step;
 
             List<Integer> gPxVals = List.of(4, 8, 12, 16, 20, 24);
@@ -221,18 +221,18 @@ public final class VoxelRayConfigScreen extends Screen {
                             Component.literal("Grad Width"),
                             (btn, val) -> {
                                 VoxelRayConfig.CLIENT.shadowGradientPixels.set(val);
-                                lastTappedDesc = "Shadow edge softness radius set to " + val + " pixels.";
+                                lastTappedDesc = "Shadow edge gradient spans " + val + " pixels on the lit side.";
                             }),
-                    "Screen pixel radius over which real shadow edges transition smoothly (default 8 px).");
+                    "Number of screen pixels on the lit side over which light gently fades into a dark shadow (default 8 px).");
 
             addDescribed(CycleButton.onOffBuilder(VoxelRayConfig.CLIENT.enableSmallShadowSoften.get())
                     .create(rightX, y, colW, btnH,
                             Component.literal("Small Shadows"),
                             (btn, val) -> {
                                 VoxelRayConfig.CLIENT.enableSmallShadowSoften.set(val);
-                                lastTappedDesc = "Tiny 1-14 ray real shadows smoothly soften toward half darkness.";
+                                lastTappedDesc = "Tiny 1-14 ray real shadows render at half darkness.";
                             }),
-                    "Very small real shadows (1-14 rays) smoothly soften to half darkness with zero flickering cliff.");
+                    "Very small real shadows covering only 1 to 14 rays are rendered half as dark for a cleaner look.");
             y += step;
 
             addDescribed(CycleButton.onOffBuilder(VoxelRayConfig.CLIENT.enableLightPriority.get())
@@ -251,77 +251,69 @@ public final class VoxelRayConfigScreen extends Screen {
                             Component.literal("Water Reflect"),
                             (btn, val) -> {
                                 VoxelRayConfig.CLIENT.enableWaterReflections.set(val);
-                                lastTappedDesc = "Subtle voxel-bounced sky & forest reflections on still water (ignores distance fog).";
+                                lastTappedDesc = "Voxel-bounced sky and forest reflections on still water (ignores distance fog).";
                             }),
-                    "Casts bounced rays off still (non-moving) water into the 64-tree to reflect sky and blocks (ignores fog).");
-            addDescribed(CycleButton.onOffBuilder(VoxelRayConfig.CLIENT.enableInterlacedReflections.get())
-                    .create(rightX, y, colW, btnH,
-                            Component.literal("Interlaced"),
-                            (btn, val) -> {
-                                VoxelRayConfig.CLIENT.enableInterlacedReflections.set(val);
-                                lastTappedDesc = "Computes only half the reflection pixels per frame and weaves smoothly with the previous frame (~2x faster!).";
-                            }),
-                    "Half-frame interlaced reflections: traces 50% of reflection rays per frame and temporally weaves with the last frame (2x faster).");
-            y += step;
-
+                    "Casts bounced rays off still (non-moving) water into the 64-tree to reflect the sky and blocks (ignores fog).");
             addDescribed(CycleButton.onOffBuilder(VoxelRayConfig.CLIENT.enableFancyWater.get())
-                    .create(leftX, y, colW, btnH,
+                    .create(rightX, y, colW, btnH,
                             Component.literal("Fancy Water"),
                             (btn, val) -> {
                                 VoxelRayConfig.CLIENT.enableFancyWater.set(val);
                                 lastTappedDesc = "Smooth multi-layer animated waves, sunlit crest glints, and richer depth tint.";
                             }),
                     "Enhances still water with smooth multi-layer waves (calm at grazing angles), sun glints, and richer color.");
+            y += step;
+
             List<Integer> chunkVals = List.of(4, 6, 8);
             addDescribed(CycleButton.<Integer>builder(val -> Component.literal(val + "x" + val + " ch"))
                     .withValues(chunkVals)
                     .withInitialValue(nearest(chunkVals, VoxelRayConfig.CLIENT.waterReflectChunks.get()))
-                    .create(rightX, y, colW, btnH,
+                    .create(leftX, y, colW, btnH,
                             Component.literal("Refl Chunks"),
                             (btn, val) -> {
                                 VoxelRayConfig.CLIENT.waterReflectChunks.set(val);
                                 lastTappedDesc = "Water reflection square covers " + val + "x" + val + " chunks in front of you.";
                             }),
                     "Chunk size of the forward reflection square in front of you (4x4 fastest, 6x6 balanced, 8x8 longest range).");
-            y += step;
 
             List<Integer> resVals = List.of(128, 192, 288, 384, 512, 640);
             addDescribed(CycleButton.<Integer>builder(val -> Component.literal(val + "x" + (val / 2)))
                     .withValues(resVals)
                     .withInitialValue(nearest(resVals, VoxelRayConfig.CLIENT.waterReflectResolution.get()))
-                    .create(leftX, y, colW, btnH,
+                    .create(rightX, y, colW, btnH,
                             Component.literal("Refl Res"),
                             (btn, val) -> {
                                 VoxelRayConfig.CLIENT.waterReflectResolution.set(val);
                                 lastTappedDesc = "Water reflection buffer resolution set to " + val + "x" + (val / 2) + ".";
                             }),
                     "Resolution of the water reflection ray grid (128x64 fastest up to 640x320 sharpest; default 288x144).");
+            y += step;
 
             List<Integer> rStepVals = List.of(24, 36, 48, 64, 80, 96);
             addDescribed(CycleButton.<Integer>builder(val -> Component.literal(val + " steps"))
                     .withValues(rStepVals)
                     .withInitialValue(nearest(rStepVals, VoxelRayConfig.CLIENT.waterReflectSteps.get()))
-                    .create(rightX, y, colW, btnH,
+                    .create(leftX, y, colW, btnH,
                             Component.literal("Refl Steps"),
                             (btn, val) -> {
                                 VoxelRayConfig.CLIENT.waterReflectSteps.set(val);
                                 lastTappedDesc = "Water reflection ray march distance set to " + val + " blocks.";
                             }),
                     "How many voxel blocks each water reflection ray marches before stopping (higher reflects taller cliffs & trees).");
-            y += step;
 
             addDescribed(CycleButton.onOffBuilder(VoxelRayConfig.CLIENT.enableReflectedLighting.get())
-                    .create(leftX, y, colW, btnH,
+                    .create(rightX, y, colW, btnH,
                             Component.literal("Refl Lighting"),
                             (btn, val) -> {
                                 VoxelRayConfig.CLIENT.enableReflectedLighting.set(val);
                                 lastTappedDesc = "Traces sunlit vs. shadowed lighting on every non-sky block inside water reflections.";
                             }),
                     "Computes real sunlight/shadow lighting on reflected blocks so sunlit vs. shadowed trees & cliffs look distinct.");
+            y += step;
 
             addDescribed(CycleButton.onOffBuilder(VoxelRayConfig.CLIENT.enableMetallicReflections.get())
-                    .create(rightX, y, colW, btnH,
-                            Component.literal("Metal Glint"),
+                    .create(leftX, y, colW * 2 + gap, btnH,
+                            Component.literal("Metal Glint (Light-Source Reflections)"),
                             (btn, val) -> {
                                 VoxelRayConfig.CLIENT.enableMetallicReflections.set(val);
                                 lastTappedDesc = "Iron, gold, copper, diamond, and glossy blocks reflect sun & nearby light blobs.";
@@ -365,9 +357,9 @@ public final class VoxelRayConfigScreen extends Screen {
                             Component.literal("Sunlit Bloom"),
                             (btn, val) -> {
                                 VoxelRayConfig.CLIENT.enableBloom.set(val);
-                                lastTappedDesc = "Fast 4-tap golden bloom glow specifically on bright sunlit surfaces.";
+                                lastTappedDesc = "Soft golden bloom glow specifically on bright sunlit surfaces.";
                             }),
-                    "Adds a warm golden bloom halo to sunlit highlights while keeping shadowed areas crisp.");
+                    "Adds a warm 8-tap golden bloom halo to sunlit highlights while keeping shadowed areas crisp.");
             y += step;
 
             addDescribed(CycleButton.onOffBuilder(VoxelRayConfig.CLIENT.enableGodRays.get())
@@ -571,9 +563,9 @@ public final class VoxelRayConfigScreen extends Screen {
                             Component.literal("[BETA] Dyn Light"),
                             (btn, val) -> {
                                 VoxelRayConfig.CLIENT.enableDynamicLights.set(val);
-                                lastTappedDesc = "Background-threaded raytraced lights (all 1.21.1 lights; lava stays vanilla).";
+                                lastTappedDesc = "Raytraced stackable colored lights (all 1.21.1 lights; lava stays vanilla).";
                             }),
-                    "Scans nearby chunks on a background worker thread for torches, lanterns, bulbs, froglights, etc. (lava stays vanilla).");
+                    "Unoptimized Beta: scans nearby chunks for torches, lanterns, bulbs, froglights, etc. (lava always stays vanilla).");
             List<Integer> dlVals = List.of(2, 4, 6, 8);
             addDescribed(CycleButton.<Integer>builder(val -> Component.literal(val + "x" + val + " ch"))
                     .withValues(dlVals)
@@ -702,7 +694,7 @@ public final class VoxelRayConfigScreen extends Screen {
         super.render(graphics, mouseX, mouseY, partialTick);
 
         // Header title
-        graphics.drawCenteredString(this.font, "\u00A7b\u00A7lLossless Shaders \u00A77v1.4", centerX, 12, 0xFFFFFF);
+        graphics.drawCenteredString(this.font, "\u00A7b\u00A7lLossless Shaders \u00A77v1.3.3", centerX, 12, 0xFFFFFF);
 
         // Find hovered or focused widget description (works on both mouse hover & Android touch tap!)
         String activeDesc = null;
