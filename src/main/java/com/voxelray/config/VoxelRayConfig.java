@@ -278,8 +278,8 @@ public final class VoxelRayConfig {
                     .comment("Maximum 64-tree DDA steps per ray.")
                     .defineInRange("maxRaySteps", 48, 16, 96);
             perAreaSun = builder
-                    .comment("If true, each world area computes where the sun sits in the sky for that area (never moves with the player).")
-                    .define("perAreaSun", true);
+                    .comment("If false (default), uses true parallel Minecraft sun position everywhere; if true, anchors sun per 512x512 area.")
+                    .define("perAreaSun", false);
             builder.pop();
 
             builder.push("experimental_unrecommended");
@@ -356,11 +356,11 @@ public final class VoxelRayConfig {
                     .comment("Compute sunlight/shadow lighting on non-sky blocks inside water reflections.")
                     .define("enableReflectedLighting", true);
             waterReflectChunks = builder
-                    .comment("Forward reflection square size in chunks (4 = 4x4 ch, 6 = 6x6 ch, 8 = 8x8 ch; default 4).")
-                    .defineInRange("waterReflectChunks", 4, 4, 8);
+                    .comment("Forward reflection square size in chunks (2 to 8 chunks, default 3 = 3x3 chunks in front of player).")
+                    .defineInRange("waterReflectChunks", 3, 2, 8);
             waterReflectResolution = builder
-                    .comment("Horizontal width of the water reflection ray grid (height is half; 128 to 640, default 288 = 288x144).")
-                    .defineInRange("waterReflectResolution", 288, 128, 640);
+                    .comment("Horizontal width of the water reflection ray grid (height is half; 96 to 512, default 200 = 200x100, 30% lighter).")
+                    .defineInRange("waterReflectResolution", 200, 96, 512);
             waterReflectSteps = builder
                     .comment("Maximum voxel steps marched by each water reflection ray (24 to 96, default 48).")
                     .defineInRange("waterReflectSteps", 48, 24, 96);

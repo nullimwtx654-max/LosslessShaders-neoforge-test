@@ -42,6 +42,7 @@ public final class WaterReflectionGridBuilder {
     private int minZ = Integer.MIN_VALUE;
     private boolean hasStillWater = false;
     private boolean hasMetallicBlocks = false;
+    private int maxSolidY = 320;
 
     private int glTextureId = 0;
     private int allocatedTexHeight = -1;
@@ -63,11 +64,12 @@ public final class WaterReflectionGridBuilder {
         this.minZ = res.minZ;
         this.hasStillWater = res.hasStillWater;
         this.hasMetallicBlocks = res.hasMetallicBlocks;
+        this.maxSolidY = res.maxSolidY;
         this.dirty = true;
     }
 
     private void ensureGridSize(int chunks) {
-        int clamped = Math.max(4, Math.min(8, chunks));
+        int clamped = Math.max(2, Math.min(8, chunks));
         int targetSize = clamped * 16;
         if (targetSize != sizeXZ) {
             sizeXZ = targetSize;
@@ -302,6 +304,7 @@ public final class WaterReflectionGridBuilder {
     public int getMinY() { return minY; }
     public int getMinZ() { return minZ; }
     public int getSizeXZ() { return sizeXZ; }
+    public int getMaxSolidY() { return maxSolidY; }
     public boolean hasStillWater() { return hasStillWater && minX != Integer.MIN_VALUE; }
     public boolean hasMetallicBlocks() { return hasMetallicBlocks && minX != Integer.MIN_VALUE; }
 

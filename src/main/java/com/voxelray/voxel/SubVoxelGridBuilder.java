@@ -11,6 +11,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.BeaconBeamBlock;
+import net.minecraft.world.level.block.StainedGlassPaneBlock;
 import net.minecraft.world.level.block.TransparentBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -107,7 +108,8 @@ public final class SubVoxelGridBuilder {
     private static long computeSubVoxelMask(BlockState state) {
         Block block = state.getBlock();
         if (!state.getFluidState().isEmpty() && !state.canOcclude()) return 0L;
-        if (block instanceof TransparentBlock || block instanceof BeaconBeamBlock || block == Blocks.GLASS || block == Blocks.GLASS_PANE || block == Blocks.ICE) return 0L;
+        if (block instanceof TransparentBlock || block instanceof StainedGlassPaneBlock || block instanceof BeaconBeamBlock
+                || block == Blocks.GLASS || block == Blocks.GLASS_PANE || block == Blocks.TINTED_GLASS || block == Blocks.ICE) return 0L;
         if (block instanceof SnowLayerBlock) {
             int layers = state.getValue(SnowLayerBlock.LAYERS);
             if (layers <= 2) return 0L;

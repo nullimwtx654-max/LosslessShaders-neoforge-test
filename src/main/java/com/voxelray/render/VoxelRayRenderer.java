@@ -460,7 +460,7 @@ public final class VoxelRayRenderer {
         int voxelTexId = TREE_BUILDER.uploadIfDirty();
         boolean subVoxelsOn = VoxelRayConfig.CLIENT.enableSubBlockVoxels.get() && SUB_VOXEL_BUILDER.isReady();
         int subTexId = subVoxelsOn ? SUB_VOXEL_BUILDER.uploadIfDirty() : 0;
-        boolean glassGridReady = VoxelRayConfig.CLIENT.enableColoredLight.get() && COLORED_GLASS_BUILDER.hasAnyGlassBlocks();
+        boolean glassGridReady = COLORED_GLASS_BUILDER.hasAnyGlassBlocks();
         boolean coloredLightReady = VoxelRayConfig.CLIENT.enableColoredLight.get() && COLORED_GLASS_BUILDER.hasAnyColoredBlocks();
         int coloredGlassTexId = glassGridReady ? COLORED_GLASS_BUILDER.uploadIfDirty() : 0;
         boolean waterReflectReady = VoxelRayConfig.CLIENT.enableWaterReflections.get() && WATER_REFLECT_BUILDER.hasStillWater();
@@ -506,9 +506,10 @@ public final class VoxelRayRenderer {
 
         float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(true);
         float sunAngle = level.getSunAngle(partialTick);
+        // Exact vanilla Minecraft sun orbit in the X-Y plane (East +X at sunrise, zenith +Y at noon, West -X at sunset)
         float sunX = -Mth.sin(sunAngle);
         float sunY = Mth.cos(sunAngle);
-        float sunZ = 0.18f;
+        float sunZ = 0.0f;
         float dayFactor = Mth.clamp((sunY + 0.12f) * 3.0f, 0.0f, 1.0f);
         if (level.dimension().equals(Level.NETHER) || level.dimension().equals(Level.END)) {
             dayFactor = 0.0f;
@@ -770,6 +771,8 @@ public final class VoxelRayRenderer {
                     WATER_REFLECT_BUILDER.getMinX(), WATER_REFLECT_BUILDER.getMinY(), WATER_REFLECT_BUILDER.getMinZ());
             GL20.glUniform1i(GL20.glGetUniformLocation(wrProg, "u_WaterGridSize"),
                     WATER_REFLECT_BUILDER.getSizeXZ());
+            GL20.glUniform1i(GL20.glGetUniformLocation(wrProg, "u_WaterMaxSolidY"),
+                    WATER_REFLECT_BUILDER.getMaxSolidY());
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 FloatBuffer matBuf = stack.mallocFloat(16);
                 invProjView.get(matBuf);

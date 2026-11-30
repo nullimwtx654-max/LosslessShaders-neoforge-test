@@ -3,6 +3,7 @@ package com.voxelray.voxel;
 import com.voxelray.config.VoxelRayConfig;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -113,9 +114,9 @@ public final class DynamicLightScanner {
                             for (int lx = 0; lx < 16; lx++) {
                                 BlockState st = sec.getBlockState(lx, ly, lz);
                                 if (st.isAir()) continue;
-                                // Lava is ALWAYS treated as a vanilla light block even when Dynamic Light is enabled
+                                // Lava, all fire types, and automatically spreading light blocks stay strictly vanilla!
                                 Block blk = st.getBlock();
-                                if (blk == Blocks.LAVA || blk == Blocks.LAVA_CAULDRON || st.getFluidState().is(FluidTags.LAVA)) {
+                                if (isVanillaOnlyLight(st, blk)) {
                                     continue;
                                 }
                                 int emit = st.getLightEmission();
@@ -195,11 +196,17 @@ public final class DynamicLightScanner {
         return activeCount;
     }
 
+    private static boolean isVanillaOnlyLight(BlockState st, Block blk) {
+        if (blk == Blocks.LAVA || blk == Blocks.LAVA_CAULDRON || st.getFluidState().is(FluidTags.LAVA)) return true;
+        if (st.is(BlockTags.FIRE) || blk == Blocks.FIRE || blk == Blocks.SOUL_FIRE
+                || blk == Blocks.CAMPFIRE || blk == Blocks.SOUL_CAMPFIRE
+                || blk == Blocks.GLOW_LICHEN || blk == Blocks.CAVE_VINES || blk == Blocks.CAVE_VINES_PLANT
+                || blk == Blocks.MAGMA_BLOCK) return true;
+        String path = BuiltInRegistries.BLOCK.getKey(blk).getPath();
+        return path.contains("fire") || path.contains("sculk") || path.contains("glow_lichen") || path.contains("cave_vines");
+    }
+
     private static int getEntityLightEmission(Entity ent, float[] rgb) {
-        if (ent.isOnFire()) {
-            rgb[0] = 1.0f; rgb[1] = 0.55f; rgb[2] = 0.18f;
-            return 13;
-        }
         String id = BuiltInRegistries.ENTITY_TYPE.getKey(ent.getType()).getPath();
         if (id.contains("blaze") || id.contains("magma")) {
             rgb[0] = 1.0f; rgb[1] = 0.60f; rgb[2] = 0.20f;
@@ -230,7 +237,7 @@ public final class DynamicLightScanner {
         }
         if (item instanceof BlockItem bi) {
             Block b = bi.getBlock();
-            if (b == Blocks.LAVA || b == Blocks.LAVA_CAULDRON) return 0;
+            if (isVanillaOnlyLight(b.defaultBlockState(), b)) return 0;
             BlockState st = b.defaultBlockState();
             int emit = st.getLightEmission();
             if (emit > 2) {

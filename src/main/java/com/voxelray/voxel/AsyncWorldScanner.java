@@ -77,9 +77,10 @@ public final class AsyncWorldScanner {
         public final int minX, minY, minZ;
         public final boolean hasStillWater;
         public final boolean hasMetallicBlocks;
+        public final int maxSolidY;
 
         WaterGridResult(int[] packedGrid, int sizeXZ, int minX, int minY, int minZ,
-                        boolean hasStillWater, boolean hasMetallicBlocks) {
+                        boolean hasStillWater, boolean hasMetallicBlocks, int maxSolidY) {
             this.packedGrid = packedGrid;
             this.sizeXZ = sizeXZ;
             this.minX = minX;
@@ -87,6 +88,7 @@ public final class AsyncWorldScanner {
             this.minZ = minZ;
             this.hasStillWater = hasStillWater;
             this.hasMetallicBlocks = hasMetallicBlocks;
+            this.maxSolidY = maxSolidY;
         }
     }
 
@@ -211,10 +213,17 @@ public final class AsyncWorldScanner {
         // 2. Colored Glass encoding
         int cgRgba = encodeColoredGlass(b, path);
 
-        // 3. Light emission (all 1.21.1 light blocks; lava ALWAYS excluded so it stays vanilla!)
+        // 3. Light emission (lava, all fire types, and spreading light blocks ALWAYS excluded -> strictly vanilla!)
         int emit = 0;
         float lr = 0f, lg = 0f, lb = 0f;
-        if (b != Blocks.LAVA && b != Blocks.LAVA_CAULDRON && !fs.is(FluidTags.LAVA)) {
+        boolean vanillaOnly = (b == Blocks.LAVA || b == Blocks.LAVA_CAULDRON || fs.is(FluidTags.LAVA)
+                || state.is(BlockTags.FIRE) || b == Blocks.FIRE || b == Blocks.SOUL_FIRE
+                || b == Blocks.CAMPFIRE || b == Blocks.SOUL_CAMPFIRE
+                || b == Blocks.GLOW_LICHEN || b == Blocks.CAVE_VINES || b == Blocks.CAVE_VINES_PLANT
+                || b == Blocks.MAGMA_BLOCK
+                || path.contains("fire") || path.contains("sculk")
+                || path.contains("glow_lichen") || path.contains("cave_vines"));
+        if (!vanillaOnly) {
             int rawEmit = state.getLightEmission();
             if (rawEmit > 2) {
                 emit = rawEmit;
@@ -331,7 +340,8 @@ public final class AsyncWorldScanner {
                                   int playerChunkX, int playerChunkZ, Vec3 playerPos, Vec3 look) {
         boolean wantLights = VoxelRayConfig.CLIENT.enableDynamicLights.get()
                 || VoxelRayConfig.CLIENT.enableMetallicReflections.get();
-        boolean wantGlass = VoxelRayConfig.CLIENT.enableColoredLight.get();
+        // Always scan nearby glass so clear & stained glass stay 100% transparent in RAY_SHADOW_FRAG even when Colored Light is off!
+        boolean wantGlass = true;
         boolean wantReflect = VoxelRayConfig.CLIENT.enableWaterReflections.get()
                 || VoxelRayConfig.CLIENT.enableMetallicReflections.get();
 
@@ -368,7 +378,7 @@ public final class AsyncWorldScanner {
         }
 
         // Dispatch Worker B (Water + Metallic Reflectors) every 6-10 ticks or on block change
-        int reflChunks = Math.max(4, Math.min(8, VoxelRayConfig.CLIENT.waterReflectChunks.get()));
+        int reflChunks = Math.max(2, Math.min(8, VoxelRayConfig.CLIENT.waterReflectChunks.get()));
         int reflMod = (reflChunks >= 8) ? 10 : ((reflChunks >= 6) ? 8 : 6);
         if (wantReflect && (forceReflectDirty || (++reflectTick % reflMod == 0)) && reflectJobRunning.compareAndSet(false, true)) {
             forceReflectDirty = false;
@@ -504,6 +514,7 @@ public final class AsyncWorldScanner {
         int[] grid = new int[sizeXZ * WaterReflectionGridBuilder.SIZE_Y * sizeXZ];
         boolean foundWater = false;
         boolean foundMetal = false;
+        int maxSolidY = rMinY;
 
         for (SectionSnapshot snap : snaps) {
             int baseX = snap.cx << 4;
@@ -528,13 +539,17 @@ public final class AsyncWorldScanner {
                             grid[rowOff + gx] = rgba;
                             int a = (rgba >>> 24) & 0xFF;
                             if (a >= 100 && a <= 155) foundWater = true;
-                            else if (a >= 165 && a <= 220) foundMetal = true;
+                            else {
+                                if (a >= 165 && a <= 220) foundMetal = true;
+                                int wy = baseY + ly;
+                                if (wy > maxSolidY) maxSolidY = wy;
+                            }
                         }
                     }
                 }
             }
         }
-        pendingWaterGrid.set(new WaterGridResult(grid, sizeXZ, rMinX, rMinY, rMinZ, foundWater, foundMetal));
+        pendingWaterGrid.set(new WaterGridResult(grid, sizeXZ, rMinX, rMinY, rMinZ, foundWater, foundMetal, maxSolidY));
     }
 
     public LightGlassResult pollLightGlassResult() {

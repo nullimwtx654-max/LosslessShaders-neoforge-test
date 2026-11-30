@@ -33,7 +33,7 @@ public final class VoxelRayConfigScreen extends Screen {
     private String lastTappedDesc = null;
 
     public VoxelRayConfigScreen(Screen parent) {
-        super(Component.literal("Lossless Shaders v1.6"));
+        super(Component.literal("Lossless Shaders v1.7"));
         this.parent = parent;
     }
 
@@ -264,7 +264,7 @@ public final class VoxelRayConfigScreen extends Screen {
                     "Enhances still water with smooth multi-layer waves (calm at grazing angles), sun glints, and richer color.");
             y += step;
 
-            List<Integer> chunkVals = List.of(4, 6, 8);
+            List<Integer> chunkVals = List.of(2, 3, 4, 6, 8);
             addDescribed(CycleButton.<Integer>builder(val -> Component.literal(val + "x" + val + " ch"))
                     .withValues(chunkVals)
                     .withInitialValue(nearest(chunkVals, VoxelRayConfig.CLIENT.waterReflectChunks.get()))
@@ -274,9 +274,9 @@ public final class VoxelRayConfigScreen extends Screen {
                                 VoxelRayConfig.CLIENT.waterReflectChunks.set(val);
                                 lastTappedDesc = "Water reflection square covers " + val + "x" + val + " chunks in front of you.";
                             }),
-                    "Chunk size of the forward reflection square in front of you (4x4 fastest, 6x6 balanced, 8x8 longest range).");
+                    "Chunk size of the forward reflection square in front of you (default 3x3; 2x2 fastest up to 8x8 longest range).");
 
-            List<Integer> resVals = List.of(128, 192, 288, 384, 512, 640);
+            List<Integer> resVals = List.of(128, 160, 200, 256, 320, 448);
             addDescribed(CycleButton.<Integer>builder(val -> Component.literal(val + "x" + (val / 2)))
                     .withValues(resVals)
                     .withInitialValue(nearest(resVals, VoxelRayConfig.CLIENT.waterReflectResolution.get()))
@@ -286,7 +286,7 @@ public final class VoxelRayConfigScreen extends Screen {
                                 VoxelRayConfig.CLIENT.waterReflectResolution.set(val);
                                 lastTappedDesc = "Water reflection buffer resolution set to " + val + "x" + (val / 2) + ".";
                             }),
-                    "Resolution of the water reflection ray grid (128x64 fastest up to 640x320 sharpest; default 288x144).");
+                    "Resolution of the water reflection ray grid (128x64 fastest up to 448x224 sharpest; default 200x100).");
             y += step;
 
             List<Integer> rStepVals = List.of(24, 36, 48, 64, 80, 96);

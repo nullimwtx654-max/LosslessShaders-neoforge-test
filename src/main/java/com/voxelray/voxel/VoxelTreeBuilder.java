@@ -19,6 +19,7 @@ import net.minecraft.world.level.block.PinkPetalsBlock;
 import net.minecraft.world.level.block.SmallDripleafBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.SugarCaneBlock;
+import net.minecraft.world.level.block.StainedGlassPaneBlock;
 import net.minecraft.world.level.block.TransparentBlock;
 import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.EmptyBlockGetter;
@@ -257,7 +258,8 @@ public final class VoxelTreeBuilder {
         if (!state.getFluidState().isEmpty() && !state.canOcclude()) {
             return false;
         }
-        if (block instanceof TransparentBlock || block instanceof BeaconBeamBlock || block == Blocks.GLASS || block == Blocks.GLASS_PANE || block == Blocks.ICE
+        if (block instanceof TransparentBlock || block instanceof StainedGlassPaneBlock || block instanceof BeaconBeamBlock
+                || block == Blocks.GLASS || block == Blocks.GLASS_PANE || block == Blocks.TINTED_GLASS || block == Blocks.ICE
                 || state.is(BlockTags.WOOL_CARPETS)) {
             return false;
         }
