@@ -198,6 +198,18 @@ public final class AsyncWorldScanner {
             else if (path.contains("spruce")) wmRgba = packRgba(42, 78, 48, 255);
             else if (path.contains("birch")) wmRgba = packRgba(92, 138, 62, 255);
             else wmRgba = packRgba(56, 118, 44, 255);
+        } else if (VoxelTreeBuilder.isFoliage(state)) {
+            if (path.contains("flower") || path.contains("rose") || path.contains("poppy") || path.contains("dandelion")) {
+                wmRgba = packRgba(218, 174, 72, 90);
+            } else if (path.contains("vine") || path.contains("moss") || path.contains("fern") || path.contains("lily")) {
+                wmRgba = packRgba(64, 134, 48, 90);
+            } else {
+                int col = state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).col;
+                int r = Math.max(48, (col >> 16) & 0xFF);
+                int g = Math.max(76, (col >> 8) & 0xFF);
+                int bl = Math.max(36, col & 0xFF);
+                wmRgba = packRgba(r, g, bl, 90);
+            }
         } else if (state.canOcclude()) {
             if (b == Blocks.GRASS_BLOCK) wmRgba = packRgba(88, 146, 62, 255);
             else if (b == Blocks.SAND || b == Blocks.SANDSTONE) wmRgba = packRgba(218, 204, 152, 255);
@@ -339,7 +351,8 @@ public final class AsyncWorldScanner {
     public void scheduleTickScans(ClientLevel level, int playerBlockX, int playerBlockY, int playerBlockZ,
                                   int playerChunkX, int playerChunkZ, Vec3 playerPos, Vec3 look) {
         boolean wantLights = VoxelRayConfig.CLIENT.enableDynamicLights.get()
-                || VoxelRayConfig.CLIENT.enableMetallicReflections.get();
+                || VoxelRayConfig.CLIENT.enableMetallicReflections.get()
+                || VoxelRayConfig.CLIENT.enableWaterReflections.get();
         // Always scan nearby glass so clear & stained glass stay 100% transparent in RAY_SHADOW_FRAG even when Colored Light is off!
         boolean wantGlass = true;
         boolean wantReflect = VoxelRayConfig.CLIENT.enableWaterReflections.get()
@@ -418,7 +431,7 @@ public final class AsyncWorldScanner {
 
             reflectWorker.execute(() -> {
                 try {
-                    runReflectScan(snaps, sizeXZ, rMinX, rMinY, rMinZ);
+                    runReflectScan(snaps, sizeXZ, rMinX, rMinY, rMinZ, playerBlockX, playerBlockZ);
                 } finally {
                     reflectJobRunning.set(false);
                 }
@@ -510,7 +523,8 @@ public final class AsyncWorldScanner {
         pendingLightGlass.set(new LightGlassResult(lights, glassGrid, gMinX, gMinY, gMinZ, anyGlass, anyColored));
     }
 
-    private void runReflectScan(List<SectionSnapshot> snaps, int sizeXZ, int rMinX, int rMinY, int rMinZ) {
+    private void runReflectScan(List<SectionSnapshot> snaps, int sizeXZ, int rMinX, int rMinY, int rMinZ,
+                                int playerBlockX, int playerBlockZ) {
         int[] grid = new int[sizeXZ * WaterReflectionGridBuilder.SIZE_Y * sizeXZ];
         boolean foundWater = false;
         boolean foundMetal = false;
@@ -526,11 +540,13 @@ public final class AsyncWorldScanner {
                 if (gy < 0 || gy >= WaterReflectionGridBuilder.SIZE_Y) continue;
                 int yOff = gy * sizeXZ;
                 for (int lz = 0; lz < 16; lz++) {
-                    int gz = (baseZ + lz) - rMinZ;
+                    int wz = baseZ + lz;
+                    int gz = wz - rMinZ;
                     if (gz < 0 || gz >= sizeXZ) continue;
                     int rowOff = (yOff + gz) * sizeXZ;
                     for (int lx = 0; lx < 16; lx++) {
-                        int gx = (baseX + lx) - rMinX;
+                        int wx = baseX + lx;
+                        int gx = wx - rMinX;
                         if (gx < 0 || gx >= sizeXZ) continue;
                         BlockState st = states.get(lx, ly, lz);
                         if (st.isAir()) continue;
@@ -538,9 +554,15 @@ public final class AsyncWorldScanner {
                         if (rgba != 0) {
                             grid[rowOff + gx] = rgba;
                             int a = (rgba >>> 24) & 0xFF;
-                            if (a >= 100 && a <= 155) foundWater = true;
-                            else {
-                                if (a >= 165 && a <= 220) foundMetal = true;
+                            if (a >= 100 && a <= 155) {
+                                foundWater = true;
+                            } else if (a >= 165 && a <= 220) {
+                                if (Math.abs(wx - playerBlockX) <= 16 && Math.abs(wz - playerBlockZ) <= 16) {
+                                    foundMetal = true;
+                                }
+                                int wy = baseY + ly;
+                                if (wy > maxSolidY) maxSolidY = wy;
+                            } else if (a >= 220) {
                                 int wy = baseY + ly;
                                 if (wy > maxSolidY) maxSolidY = wy;
                             }

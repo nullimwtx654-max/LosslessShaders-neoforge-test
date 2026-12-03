@@ -37,7 +37,7 @@ import java.util.List;
  * Lava (and lava cauldrons) are intentionally excluded so lava ALWAYS uses normal vanilla lighting.
  */
 public final class DynamicLightScanner {
-    public static final int MAX_LIGHTS = 24;
+    public static final int MAX_LIGHTS = 5;
 
     private static final class LightSource {
         final float x, y, z, radius;

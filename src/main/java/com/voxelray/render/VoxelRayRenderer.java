@@ -6,6 +6,8 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.voxelray.config.VoxelRayConfig;
+import com.voxelray.config.VoxelRayWarmupScreen;
+import com.voxelray.voxel.CloudShadowGridBuilder;
 import com.voxelray.voxel.ColoredGlassGridBuilder;
 import com.voxelray.voxel.AsyncWorldScanner;
 import com.voxelray.voxel.WaterReflectionGridBuilder;
@@ -73,6 +75,7 @@ public final class VoxelRayRenderer {
     private static final DynamicLightScanner DYN_LIGHT_SCANNER = new DynamicLightScanner();
     private static final ColoredGlassGridBuilder COLORED_GLASS_BUILDER = new ColoredGlassGridBuilder();
     private static final WaterReflectionGridBuilder WATER_REFLECT_BUILDER = new WaterReflectionGridBuilder();
+    private static final CloudShadowGridBuilder CLOUD_SHADOW_BUILDER = new CloudShadowGridBuilder();
     private static final AsyncWorldScanner ASYNC_SCANNER = new AsyncWorldScanner();
     private static float smoothedSkyAdapt = 1.0f;
     private static final VoxelRayShaderProgram SHADERS = new VoxelRayShaderProgram();
@@ -81,7 +84,23 @@ public final class VoxelRayRenderer {
     private static float curLitR = 1.0f, curLitG = 1.0f, curLitB = 1.0f;
     private static float curShdR = 0.90f, curShdG = 0.92f, curShdB = 0.98f;
     private static float curHazeR = 0.74f, curHazeG = 0.84f, curHazeB = 0.96f;
+    private static float curCloudTopR = 1.0f, curCloudTopG = 1.0f, curCloudTopB = 1.0f;
+    private static float curCloudBotR = 0.78f, curCloudBotG = 0.84f, curCloudBotB = 0.94f;
     private static boolean paletteInitialized = false;
+    private static boolean warmupPending = false;
+    private static boolean warmupActive = false;
+    private static int frameParity = 0;
+
+    public static void markWarmupDone() {
+        warmupPending = false;
+        warmupActive = false;
+    }
+
+    public static float getWarmupProgress() {
+        int total = TREE_BUILDER.getTotalSectionCount();
+        if (total <= 0) return 0.0f;
+        return Math.min(1.0f, (float) TREE_BUILDER.getBuiltSectionCount() / (float) total);
+    }
 
     // Debug /debug ray lock 2nd camera state
     private static boolean rayLockActive = false;
@@ -108,6 +127,14 @@ public final class VoxelRayRenderer {
     }
 
     @SubscribeEvent
+    public static void onLoggingIn(ClientPlayerNetworkEvent.LoggingIn event) {
+        if (VoxelRayConfig.isActive() && VoxelRayConfig.CLIENT.enableWarmupScreen.get()) {
+            warmupPending = true;
+            warmupActive = false;
+        }
+    }
+
+    @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
         if (!VoxelRayConfig.isActive()) {
             return;
@@ -117,12 +144,18 @@ public final class VoxelRayRenderer {
         if (level == null || mc.player == null) {
             return;
         }
-        TREE_BUILDER.update(level, mc.player.chunkPosition().x, mc.player.chunkPosition().z);
+        if (warmupPending && mc.screen == null) {
+            warmupPending = false;
+            warmupActive = true;
+            mc.setScreen(new VoxelRayWarmupScreen());
+        }
+        TREE_BUILDER.update(level, mc.player.chunkPosition().x, mc.player.chunkPosition().z, warmupActive);
         BlockPos lookPos = (mc.hitResult instanceof BlockHitResult bhr) ? bhr.getBlockPos() : null;
         TREE_BUILDER.refreshNearbyLive(level, mc.player.chunkPosition().x, mc.player.getBlockY(), mc.player.chunkPosition().z, lookPos);
         if (VoxelRayConfig.CLIENT.enableSubBlockVoxels.get()) {
             SUB_VOXEL_BUILDER.update(level, mc.player.getBlockX(), mc.player.getBlockY(), mc.player.getBlockZ());
         }
+        CLOUD_SHADOW_BUILDER.update(level, mc.player.getBlockX(), mc.player.getBlockZ());
         ASYNC_SCANNER.scheduleTickScans(level,
                 mc.player.getBlockX(), mc.player.getBlockY(), mc.player.getBlockZ(),
                 mc.player.chunkPosition().x, mc.player.chunkPosition().z,
@@ -156,10 +189,13 @@ public final class VoxelRayRenderer {
         DYN_LIGHT_SCANNER.clear();
         COLORED_GLASS_BUILDER.destroy();
         WATER_REFLECT_BUILDER.destroy();
+        CLOUD_SHADOW_BUILDER.destroy();
         ASYNC_SCANNER.resetState();
         smoothedSkyAdapt = 1.0f;
         SHADERS.destroy();
         paletteInitialized = false;
+        warmupPending = false;
+        warmupActive = false;
         rayLockActive = false;
         pendingRayLockCapture = false;
     }
@@ -311,9 +347,9 @@ public final class VoxelRayRenderer {
     private static void updateDynamicAtmosphere(ClientLevel level, BlockPos pos, float sunY, float rainLevel, float thunderLevel) {
         float tintStrength = VoxelRayConfig.CLIENT.dynamicTintIntensity.get().floatValue();
 
-        // 1. Painterly Warm-Sun / Cool-Shadow art style base biome palette
+        // 1. Painterly Warm-Sun / Saturated Cool-Shadow art style base biome palette
         float bLitR = 1.11f, bLitG = 1.07f, bLitB = 0.97f;
-        float bShdR = 0.84f, bShdG = 0.91f, bShdB = 1.06f;
+        float bShdR = 0.76f, bShdG = 0.88f, bShdB = 1.14f;
         float bHazeR = 0.72f, bHazeG = 0.84f, bHazeB = 0.97f;
 
         String dimNs = level.dimension().location().getNamespace();
@@ -334,19 +370,19 @@ public final class VoxelRayRenderer {
             Holder<Biome> bh = level.getBiome(pos);
             float temp = bh.value().getBaseTemperature();
             if (temp <= 0.15f || bh.is(BiomeTags.IS_TAIGA)) {
-                // Snowy / Cold / Glacial: crisp sunlit diamond-gold highlights & cool arctic cobalt shadows
+                // Snowy / Cold / Glacial: crisp sunlit diamond-gold highlights & rich arctic cobalt shadows
                 bLitR = 1.06f; bLitG = 1.08f; bLitB = 1.12f;
-                bShdR = 0.80f; bShdG = 0.90f; bShdB = 1.08f;
+                bShdR = 0.72f; bShdG = 0.86f; bShdB = 1.16f;
                 bHazeR = 0.76f; bHazeG = 0.87f; bHazeB = 0.99f;
             } else if (temp >= 1.5f || bh.is(BiomeTags.IS_BADLANDS) || bh.is(BiomeTags.IS_SAVANNA)) {
-                // Hot / Desert / Badlands / Savanna: sun-drenched warm amber & cool violet-slate shadows
+                // Hot / Desert / Badlands / Savanna: sun-drenched warm amber & rich violet-indigo shadows
                 bLitR = 1.18f; bLitG = 1.09f; bLitB = 0.93f;
-                bShdR = 0.88f; bShdG = 0.87f; bShdB = 1.02f;
+                bShdR = 0.84f; bShdG = 0.80f; bShdB = 1.10f;
                 bHazeR = 0.92f; bHazeG = 0.84f; bHazeB = 0.70f;
             } else if (bh.is(BiomeTags.IS_JUNGLE) || bh.is(BiomeTags.IS_FOREST)) {
-                // Lush / Jungle / Forest: warm sunlit emerald-gold & cool teal-indigo shadows
+                // Lush / Jungle / Forest: warm sunlit emerald-gold & rich teal-indigo shadows
                 bLitR = 1.10f; bLitG = 1.11f; bLitB = 0.95f;
-                bShdR = 0.82f; bShdG = 0.92f; bShdB = 1.03f;
+                bShdR = 0.74f; bShdG = 0.92f; bShdB = 1.10f;
                 bHazeR = 0.68f; bHazeG = 0.83f; bHazeB = 0.86f;
             }
         }
@@ -397,6 +433,98 @@ public final class VoxelRayRenderer {
         tHazeG = Mth.lerp(stormW, tHazeG, Mth.lerp(nightW, 0.58f, 0.10f));
         tHazeB = Mth.lerp(stormW, tHazeB, Mth.lerp(nightW, 0.66f, 0.16f));
 
+        // 4. Real-life cloud upper-side & underside tinting (biome + time-of-day + weather + Feel preset)
+        float underDepth = VoxelRayConfig.CLIENT.cloudUndersideDepth.get().floatValue();
+        // Base upper-side cloud color follows sunlit sky/biome warmth; underside follows cooler ambient shadow
+        float cTopR = Mth.clamp(bLitR * 0.96f, 0.72f, 1.12f);
+        float cTopG = Mth.clamp(bLitG * 0.97f, 0.72f, 1.12f);
+        float cTopB = Mth.clamp(bLitB * 1.02f, 0.72f, 1.12f);
+        float cBotR = Mth.clamp(bShdR * 0.86f, 0.45f, 0.96f);
+        float cBotG = Mth.clamp(bShdG * 0.88f, 0.48f, 0.98f);
+        float cBotB = Mth.clamp(bShdB * 0.92f, 0.56f, 1.05f);
+
+        // Sunrise: warm golden-peach upper side, soft rose-lavender underside
+        cTopR = Mth.lerp(morningW, cTopR, 1.18f);
+        cTopG = Mth.lerp(morningW, cTopG, 0.96f);
+        cTopB = Mth.lerp(morningW, cTopB, 0.76f);
+        cBotR = Mth.lerp(morningW, cBotR, 0.82f);
+        cBotG = Mth.lerp(morningW, cBotG, 0.70f);
+        cBotB = Mth.lerp(morningW, cBotB, 0.82f);
+
+        // Sunset: fiery amber-orange upper side, deep dusk violet-plum underside
+        cTopR = Mth.lerp(sunsetW, cTopR, 1.24f);
+        cTopG = Mth.lerp(sunsetW, cTopG, 0.76f);
+        cTopB = Mth.lerp(sunsetW, cTopB, 0.54f);
+        cBotR = Mth.lerp(sunsetW, cBotR, 0.64f);
+        cBotG = Mth.lerp(sunsetW, cBotG, 0.48f);
+        cBotB = Mth.lerp(sunsetW, cBotB, 0.68f);
+
+        // Night: cool silver-indigo moonlit upper side, deep midnight-slate underside
+        cTopR = Mth.lerp(nightW, cTopR, 0.56f);
+        cTopG = Mth.lerp(nightW, cTopG, 0.64f);
+        cTopB = Mth.lerp(nightW, cTopB, 0.82f);
+        cBotR = Mth.lerp(nightW, cBotR, 0.30f);
+        cBotG = Mth.lerp(nightW, cBotG, 0.35f);
+        cBotB = Mth.lerp(nightW, cBotB, 0.48f);
+
+        // Rain / Storm: moody overcast slate top, dark brooding storm-cloud underside
+        cTopR = Mth.lerp(stormW, cTopR, Mth.lerp(nightW, 0.74f, 0.36f));
+        cTopG = Mth.lerp(stormW, cTopG, Mth.lerp(nightW, 0.78f, 0.40f));
+        cTopB = Mth.lerp(stormW, cTopB, Mth.lerp(nightW, 0.84f, 0.46f));
+        cBotR = Mth.lerp(stormW, cBotR, Mth.lerp(nightW, 0.44f, 0.20f));
+        cBotG = Mth.lerp(stormW, cBotG, Mth.lerp(nightW, 0.48f, 0.23f));
+        cBotB = Mth.lerp(stormW, cBotB, Mth.lerp(nightW, 0.55f, 0.28f));
+
+        // 5. Feel preset atmosphere & cloud mood overrides
+        String feel = VoxelRayConfig.CLIENT.feelPreset.get().toLowerCase();
+        switch (feel) {
+            case "horror" -> {
+                // Dark, foggy, cold-overcast horror atmosphere
+                tLitR = Mth.lerp(0.75f, tLitR, 0.84f);
+                tLitG = Mth.lerp(0.75f, tLitG, 0.88f);
+                tLitB = Mth.lerp(0.75f, tLitB, 0.92f);
+                tShdR = 0.60f; tShdG = 0.68f; tShdB = 0.76f;
+                tHazeR = Mth.lerp(nightW, 0.19f, 0.03f);
+                tHazeG = Mth.lerp(nightW, 0.22f, 0.04f);
+                tHazeB = Mth.lerp(nightW, 0.24f, 0.05f);
+                cTopR = Mth.lerp(nightW, 0.66f, 0.32f);
+                cTopG = Mth.lerp(nightW, 0.70f, 0.35f);
+                cTopB = Mth.lerp(nightW, 0.74f, 0.39f);
+                cBotR = Mth.lerp(nightW, 0.32f, 0.14f);
+                cBotG = Mth.lerp(nightW, 0.36f, 0.16f);
+                cBotB = Mth.lerp(nightW, 0.40f, 0.19f);
+            }
+            case "realistic" -> {
+                cTopR = Mth.lerp(0.35f, cTopR, 1.0f);
+                cTopG = Mth.lerp(0.35f, cTopG, 1.0f);
+                cTopB = Mth.lerp(0.35f, cTopB, 1.0f);
+            }
+            case "vibrant" -> {
+                cTopR *= 1.05f; cTopG *= 1.03f; cTopB *= 0.98f;
+                cBotR *= 0.92f; cBotG *= 0.96f; cBotB *= 1.08f;
+            }
+            case "cinematic" -> {
+                cTopR *= 1.06f; cTopG *= 1.00f; cTopB *= 0.92f;
+                cBotR *= 0.84f; cBotG *= 0.90f; cBotB *= 1.02f;
+            }
+            case "dreamy" -> {
+                cTopR = Mth.lerp(0.30f, cTopR, 1.12f);
+                cTopG = Mth.lerp(0.30f, cTopG, 1.04f);
+                cTopB = Mth.lerp(0.30f, cTopB, 1.08f);
+                cBotR = Mth.lerp(0.35f, cBotR, 0.92f);
+                cBotG = Mth.lerp(0.35f, cBotG, 0.88f);
+                cBotB = Mth.lerp(0.35f, cBotB, 1.04f);
+            }
+            default -> {
+                // original / custom use pure biome+time+weather palette
+            }
+        }
+
+        // Apply user underside depth control (0.0 = uniform top tint, 1.0 = deep underside contrast)
+        cBotR = Mth.lerp(underDepth, cTopR, cBotR);
+        cBotG = Mth.lerp(underDepth, cTopG, cBotG);
+        cBotB = Mth.lerp(underDepth, cTopB, cBotB);
+
         // Scale dynamic tint deviation by user intensity slider
         tLitR = Mth.lerp(tintStrength, 1.0f, tLitR);
         tLitG = Mth.lerp(tintStrength, 1.0f, tLitG);
@@ -415,6 +543,12 @@ public final class VoxelRayRenderer {
         curHazeR = Mth.lerp(alpha, curHazeR, tHazeR);
         curHazeG = Mth.lerp(alpha, curHazeG, tHazeG);
         curHazeB = Mth.lerp(alpha, curHazeB, tHazeB);
+        curCloudTopR = Mth.lerp(alpha, curCloudTopR, cTopR);
+        curCloudTopG = Mth.lerp(alpha, curCloudTopG, cTopG);
+        curCloudTopB = Mth.lerp(alpha, curCloudTopB, cTopB);
+        curCloudBotR = Mth.lerp(alpha, curCloudBotR, cBotR);
+        curCloudBotG = Mth.lerp(alpha, curCloudBotG, cBotG);
+        curCloudBotB = Mth.lerp(alpha, curCloudBotB, cBotB);
         paletteInitialized = true;
     }
 
@@ -466,6 +600,8 @@ public final class VoxelRayRenderer {
         boolean waterReflectReady = VoxelRayConfig.CLIENT.enableWaterReflections.get() && WATER_REFLECT_BUILDER.hasStillWater();
         boolean metalReflectReady = VoxelRayConfig.CLIENT.enableMetallicReflections.get() && WATER_REFLECT_BUILDER.hasMetallicBlocks();
         int waterGridTexId = (waterReflectReady || metalReflectReady) ? WATER_REFLECT_BUILDER.uploadIfDirty() : 0;
+        boolean cloudShadowsReady = VoxelRayConfig.CLIENT.enableCloudShadows.get() && CLOUD_SHADOW_BUILDER.isReady();
+        int cloudShadowTexId = cloudShadowsReady ? CLOUD_SHADOW_BUILDER.uploadIfDirty() : 0;
 
         int prevFbo = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
         int prevProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
@@ -621,6 +757,20 @@ public final class VoxelRayRenderer {
             GL20.glUniform3i(GL20.glGetUniformLocation(rayProg, "u_RayGlassMin"),
                     COLORED_GLASS_BUILDER.getMinX(), COLORED_GLASS_BUILDER.getMinY(), COLORED_GLASS_BUILDER.getMinZ());
         }
+        float rawCloudH = level.effects().getCloudHeight();
+        float cloudHeightUniform = Float.isNaN(rawCloudH) ? -9999.0f : rawCloudH;
+        GL20.glUniform1f(GL20.glGetUniformLocation(rayProg, "u_CloudHeight"), cloudHeightUniform);
+        GL20.glUniform1i(GL20.glGetUniformLocation(rayProg, "u_EnableCloudShadows"),
+                (cloudShadowsReady && cloudHeightUniform > -1000.0f) ? 1 : 0);
+        if (cloudShadowsReady && cloudHeightUniform > -1000.0f) {
+            GL13.glActiveTexture(GL13.GL_TEXTURE4);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, cloudShadowTexId);
+            GL20.glUniform1i(GL20.glGetUniformLocation(rayProg, "u_CloudShadowGrid"), 4);
+            GL20.glUniform2f(GL20.glGetUniformLocation(rayProg, "u_CloudGridMinXZ"),
+                    (float) CLOUD_SHADOW_BUILDER.getMinX(), (float) CLOUD_SHADOW_BUILDER.getMinZ());
+            GL20.glUniform1f(GL20.glGetUniformLocation(rayProg, "u_CloudCellSize"),
+                    (float) CloudShadowGridBuilder.CELL_SIZE);
+        }
 
         // Experimental: Posed 3D model targeted rays (Player &/or nearby Entities)
         boolean playerRays = VoxelRayConfig.CLIENT.enablePlayerTargetedRays.get();
@@ -691,7 +841,8 @@ public final class VoxelRayRenderer {
         boolean dynLightsOn = VoxelRayConfig.CLIENT.enableDynamicLights.get() && SHADERS.getDynLightProgram() != 0;
         int dynLightCount = 0;
         int dlListTexId = 0;
-        if (dynLightsOn || metalReflectReady) {
+        boolean waterReflectRan = waterReflectReady && !inFluid && SHADERS.getWaterReflectProgram() != 0;
+        if (dynLightsOn || metalReflectReady || waterReflectRan) {
             dynLightCount = DYN_LIGHT_SCANNER.prepareFrameLights(level, camPos, partialTick);
             dlListTexId = DYN_LIGHT_SCANNER.uploadLightTexture(); // preserves GL_TEXTURE0 safely!
         }
@@ -755,8 +906,8 @@ public final class VoxelRayRenderer {
             GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
         }
 
-        // 2c. v1.3: Configurable-res calm voxel-bounced sky + textured forest reflections on still water
-        boolean waterReflectRan = waterReflectReady && !inFluid && SHADERS.getWaterReflectProgram() != 0;
+        // 2c. Interlaced voxel-bounced sky, cloud, glass, dynamic-light & experimental full reflections on still water
+        frameParity ^= 1;
         if (waterReflectRan) {
             GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, SHADERS.getWaterReflectFbo());
             GL11.glViewport(0, 0, SHADERS.getWaterReflectWidth(), SHADERS.getWaterReflectHeight());
@@ -800,10 +951,77 @@ public final class VoxelRayRenderer {
                     VoxelRayConfig.CLIENT.waterReflectSteps.get());
             GL20.glUniform1i(GL20.glGetUniformLocation(wrProg, "u_EnableFancyWater"),
                     VoxelRayConfig.CLIENT.enableFancyWater.get() ? 1 : 0);
-            GL20.glUniform1f(GL20.glGetUniformLocation(wrProg, "u_TimeSec"),
-                    (float) ((System.nanoTime() % 3600_000_000_000L) * 1e-9));
+            float timeSec = (float) ((System.nanoTime() % 3600_000_000_000L) * 1e-9);
+            GL20.glUniform1f(GL20.glGetUniformLocation(wrProg, "u_TimeSec"), timeSec);
             GL20.glUniform3f(GL20.glGetUniformLocation(wrProg, "u_DynamicLitTint"), curLitR, curLitG, curLitB);
             GL20.glUniform3f(GL20.glGetUniformLocation(wrProg, "u_DynamicShadowTint"), curShdR, curShdG, curShdB);
+            GL20.glUniform1i(GL20.glGetUniformLocation(wrProg, "u_FrameParity"), frameParity);
+            GL20.glUniform1f(GL20.glGetUniformLocation(wrProg, "u_CloudHeight"),
+                    (cloudShadowsReady && cloudHeightUniform > -1000.0f) ? cloudHeightUniform : -9999.0f);
+            if (cloudShadowsReady && cloudHeightUniform > -1000.0f) {
+                GL13.glActiveTexture(GL13.GL_TEXTURE3);
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, cloudShadowTexId);
+                GL20.glUniform1i(GL20.glGetUniformLocation(wrProg, "u_CloudShadowGrid"), 3);
+                GL20.glUniform2f(GL20.glGetUniformLocation(wrProg, "u_CloudGridMinXZ"),
+                        (float) CLOUD_SHADOW_BUILDER.getMinX(), (float) CLOUD_SHADOW_BUILDER.getMinZ());
+                GL20.glUniform1f(GL20.glGetUniformLocation(wrProg, "u_CloudCellSize"),
+                        (float) CloudShadowGridBuilder.CELL_SIZE);
+            }
+            GL20.glUniform3f(GL20.glGetUniformLocation(wrProg, "u_CloudTopTint"), curCloudTopR, curCloudTopG, curCloudTopB);
+            GL20.glUniform3f(GL20.glGetUniformLocation(wrProg, "u_CloudBottomTint"), curCloudBotR, curCloudBotG, curCloudBotB);
+            GL20.glUniform1f(GL20.glGetUniformLocation(wrProg, "u_CloudTintStrength"),
+                    VoxelRayConfig.CLIENT.cloudTintStrength.get().floatValue());
+            GL20.glUniform1i(GL20.glGetUniformLocation(wrProg, "u_HasRayGlassGrid"), glassGridReady ? 1 : 0);
+            if (glassGridReady) {
+                GL13.glActiveTexture(GL13.GL_TEXTURE4);
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, coloredGlassTexId);
+                GL20.glUniform1i(GL20.glGetUniformLocation(wrProg, "u_RayGlassGrid"), 4);
+                GL20.glUniform3i(GL20.glGetUniformLocation(wrProg, "u_RayGlassMin"),
+                        COLORED_GLASS_BUILDER.getMinX(), COLORED_GLASS_BUILDER.getMinY(), COLORED_GLASS_BUILDER.getMinZ());
+            }
+            GL13.glActiveTexture(GL13.GL_TEXTURE5);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, dlListTexId);
+            GL20.glUniform1i(GL20.glGetUniformLocation(wrProg, "u_DynLightListTex"), 5);
+            GL20.glUniform1i(GL20.glGetUniformLocation(wrProg, "u_DynLightCount"), dynLightCount);
+
+            boolean fullRefl = VoxelRayConfig.CLIENT.enableFullWaterReflections.get();
+            GL20.glUniform1i(GL20.glGetUniformLocation(wrProg, "u_EnableFullWaterReflect"), fullRefl ? 1 : 0);
+            int reflEntCount = 0;
+            if (fullRefl) {
+                float[] eMin = new float[16 * 3];
+                float[] eMax = new float[16 * 3];
+                float[] eCol = new float[16 * 3];
+                double maxEntR2 = Math.pow(WATER_REFLECT_BUILDER.getSizeXZ() + 16.0, 2.0);
+                List<Entity> reflCands = new ArrayList<>();
+                for (Entity e : level.entitiesForRendering()) {
+                    if (!e.isAlive() || e.isInvisible()) continue;
+                    if (e.distanceToSqr(camPos) <= maxEntR2) {
+                        reflCands.add(e);
+                    }
+                }
+                reflCands.sort(Comparator.comparingDouble(e -> e.distanceToSqr(camPos)));
+                for (Entity e : reflCands) {
+                    if (reflEntCount >= 16) break;
+                    AABB box = e.getBoundingBox();
+                    int base = reflEntCount * 3;
+                    eMin[base] = (float) box.minX; eMin[base + 1] = (float) box.minY; eMin[base + 2] = (float) box.minZ;
+                    eMax[base] = (float) box.maxX; eMax[base + 1] = (float) box.maxY; eMax[base + 2] = (float) box.maxZ;
+                    if (e instanceof Player) {
+                        eCol[base] = 0.28f; eCol[base + 1] = 0.54f; eCol[base + 2] = 0.82f;
+                    } else if (e instanceof LivingEntity) {
+                        eCol[base] = 0.62f; eCol[base + 1] = 0.56f; eCol[base + 2] = 0.48f;
+                    } else {
+                        eCol[base] = 0.85f; eCol[base + 1] = 0.78f; eCol[base + 2] = 0.52f;
+                    }
+                    reflEntCount++;
+                }
+                if (reflEntCount > 0) {
+                    GL20.glUniform3fv(GL20.glGetUniformLocation(wrProg, "u_ReflEntityMin"), eMin);
+                    GL20.glUniform3fv(GL20.glGetUniformLocation(wrProg, "u_ReflEntityMax"), eMax);
+                    GL20.glUniform3fv(GL20.glGetUniformLocation(wrProg, "u_ReflEntityCol"), eCol);
+                }
+            }
+            GL20.glUniform1i(GL20.glGetUniformLocation(wrProg, "u_ReflEntityCount"), reflEntCount);
             GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
         }
 
@@ -895,6 +1113,12 @@ public final class VoxelRayRenderer {
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, SHADERS.getWaterReflectTex());
         GL20.glUniform1i(GL20.glGetUniformLocation(compProg, "u_WaterReflectTex"), 5);
         GL20.glUniform1i(GL20.glGetUniformLocation(compProg, "u_EnableWaterReflect"), waterReflectRan ? 1 : 0);
+        GL20.glUniform1i(GL20.glGetUniformLocation(compProg, "u_EnableReflectionBlur"),
+                VoxelRayConfig.CLIENT.enableReflectionBlur.get() ? 1 : 0);
+        GL20.glUniform1i(GL20.glGetUniformLocation(compProg, "u_EnableFancyWater"),
+                VoxelRayConfig.CLIENT.enableFancyWater.get() ? 1 : 0);
+        GL20.glUniform1f(GL20.glGetUniformLocation(compProg, "u_TimeSec"),
+                (float) ((System.nanoTime() % 3600_000_000_000L) * 1e-9));
 
         GL13.glActiveTexture(GL13.GL_TEXTURE6);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, SHADERS.getMetalReflectTex());
@@ -911,8 +1135,10 @@ public final class VoxelRayRenderer {
                 VoxelRayConfig.CLIENT.enableShadowGradient.get() ? 1 : 0);
         GL20.glUniform1f(GL20.glGetUniformLocation(compProg, "u_ShadowGradBlocks"),
                 VoxelRayConfig.CLIENT.shadowGradientChunks.get() * 16.0f);
-        GL20.glUniform1f(GL20.glGetUniformLocation(compProg, "u_ShadowGradPixels"),
-                VoxelRayConfig.CLIENT.shadowGradientPixels.get().floatValue());
+        GL20.glUniform1f(GL20.glGetUniformLocation(compProg, "u_ShadowGradNearPx"),
+                VoxelRayConfig.CLIENT.shadowGradientNearPixels.get().floatValue());
+        GL20.glUniform1f(GL20.glGetUniformLocation(compProg, "u_ShadowGradFarPx"),
+                VoxelRayConfig.CLIENT.shadowGradientFarPixels.get().floatValue());
         GL20.glUniform1i(GL20.glGetUniformLocation(compProg, "u_EnableSmallShadowSoften"),
                 VoxelRayConfig.CLIENT.enableSmallShadowSoften.get() ? 1 : 0);
         GL20.glUniform1i(GL20.glGetUniformLocation(compProg, "u_EnableLightPriority"),
@@ -920,6 +1146,8 @@ public final class VoxelRayRenderer {
 
         GL20.glUniform1f(GL20.glGetUniformLocation(compProg, "u_ShadowStrength"),
                 VoxelRayConfig.CLIENT.shadowStrength.get().floatValue());
+        GL20.glUniform1f(GL20.glGetUniformLocation(compProg, "u_ShadowSaturation"),
+                VoxelRayConfig.CLIENT.shadowSaturation.get().floatValue());
         float ambBright = VoxelRayConfig.CLIENT.ambientBrightness.get().floatValue();
         if (hasHorrorDarkness || isTbsDim) {
             ambBright = Math.min(ambBright, 1.0f);
@@ -930,6 +1158,10 @@ public final class VoxelRayRenderer {
         GL20.glUniform3f(GL20.glGetUniformLocation(compProg, "u_DynamicLitTint"), curLitR, curLitG, curLitB);
         GL20.glUniform3f(GL20.glGetUniformLocation(compProg, "u_DynamicShadowTint"), curShdR, curShdG, curShdB);
         GL20.glUniform3f(GL20.glGetUniformLocation(compProg, "u_DynamicHazeColor"), curHazeR, curHazeG, curHazeB);
+        GL20.glUniform3f(GL20.glGetUniformLocation(compProg, "u_CloudTopTint"), curCloudTopR, curCloudTopG, curCloudTopB);
+        GL20.glUniform3f(GL20.glGetUniformLocation(compProg, "u_CloudBottomTint"), curCloudBotR, curCloudBotG, curCloudBotB);
+        GL20.glUniform1f(GL20.glGetUniformLocation(compProg, "u_CloudTintStrength"),
+                VoxelRayConfig.CLIENT.cloudTintStrength.get().floatValue());
         GL20.glUniform2f(GL20.glGetUniformLocation(compProg, "u_SunScreenPos"), sunScreenX, sunScreenY);
         GL20.glUniform1f(GL20.glGetUniformLocation(compProg, "u_SunVisible"), sunVisible);
 
@@ -939,6 +1171,8 @@ public final class VoxelRayRenderer {
                 VoxelRayConfig.CLIENT.enableContactAo.get() ? 1 : 0);
         GL20.glUniform1i(GL20.glGetUniformLocation(compProg, "u_EnableBloom"),
                 VoxelRayConfig.CLIENT.enableBloom.get() ? 1 : 0);
+        GL20.glUniform1i(GL20.glGetUniformLocation(compProg, "u_EnableEmissiveGlow"),
+                VoxelRayConfig.CLIENT.enableEmissiveGlow.get() ? 1 : 0);
         GL20.glUniform1i(GL20.glGetUniformLocation(compProg, "u_EnableAtmoHaze"),
                 VoxelRayConfig.CLIENT.enableAtmoHaze.get() ? 1 : 0);
         GL20.glUniform1i(GL20.glGetUniformLocation(compProg, "u_EnableWetSheen"),
@@ -1128,7 +1362,7 @@ public final class VoxelRayRenderer {
                                 .then(Commands.argument("name", StringArgumentType.word()).executes(ctx -> {
                                     String name = StringArgumentType.getString(ctx, "name").toLowerCase();
                                     if (!VoxelRayConfig.applyPreset(name)) {
-                                        ctx.getSource().sendFailure(Component.literal("Unknown preset. Use: potato, less_potato, optimized, least_potato"));
+                                        ctx.getSource().sendFailure(Component.literal("Unknown preset. Use: minimal, performance, balanced, ultra, custom"));
                                         return 0;
                                     }
                                     ctx.getSource().sendSuccess(() -> Component.literal("Applied Lossless Shaders preset: " + name), false);
